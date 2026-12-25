@@ -261,7 +261,8 @@ async function fetchPaged(table, sel, filterFn){
     let q = sb.from(table).select(sel).range(p*1000,(p+1)*1000-1);
     if(filterFn) q = filterFn(q);
     const { data, error } = await q;
-    if(error || !data) break;
+    if(error) throw new Error(table+": "+error.message);
+    if(!data) break;
     out.push(...data);
     if(data.length<1000) break;
   }
@@ -295,7 +296,7 @@ async function sync(){
       localStorage.setItem("vector_nightly", String(Date.now()));
       brain({ action:"nightly" }).catch(()=>{});
     }
-  }catch(e){ console.log("sync 실패", e); }
+  }catch(e){ console.error("sync 실패", e); }
 }
 
 // ---------- 의도 분류 (나이브 베이즈) ----------
