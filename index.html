@@ -54,20 +54,21 @@ body:not(.nosb) #openSide{display:none}
 #modelBtn{display:flex;align-items:center;gap:5px;height:40px;border:0;background:transparent;border-radius:99px;padding:0 10px 0 13px;font-size:14.5px;color:#cbd2e1;white-space:nowrap;flex-shrink:0}
 #modelBtn:hover,#modelBtn[aria-expanded=true]{background:#ffffff14;color:#fff}
 #modelBtn .ic{width:16px;height:16px;color:#9aa3b6}
-#models{position:absolute;right:0;bottom:calc(100% + 10px);width:min(290px,100%);max-height:min(72dvh,560px);overflow-y:auto;background:#151824;border:1px solid #ffffff1c;border-radius:22px;padding:8px;box-shadow:0 18px 50px #000a;display:none;z-index:9}
+#models{position:fixed;right:12px;bottom:70px;width:min(290px,calc(100vw - 16px));max-height:75dvh;overflow-y:auto;background:#151824;border:1px solid #ffffff1c;border-radius:22px;padding:6px;box-shadow:0 18px 50px #000a;display:none;z-index:50}
 #models.on{display:block}
 #grow{display:flex;align-items:center;gap:11px;border:0;border-top:1px solid #ffffff12;background:transparent;margin:8px -10px -12px;padding:14px 18px;text-align:left}
 #grow:hover{background:#ffffff0a}
 #grow b{display:block;font-size:14.5px;font-weight:600}#grow small{font-size:12.5px;color:#98a1b5}
 #models p{font-size:13px;color:#98a1b5;padding:8px 12px 6px}
-#models p.mh{font-size:11.5px;font-weight:600;letter-spacing:.08em;color:#7f889d;padding:8px 12px 4px}
-#models p.mh:first-child{padding-top:4px}
-.msep{height:1px;background:#ffffff14;margin:6px 8px}
+#models p.mh{font-size:11px;font-weight:600;letter-spacing:.08em;color:#7f889d;padding:6px 12px 2px}
+#models p.mh:first-child{padding-top:2px}
+.msep{height:1px;background:#ffffff14;margin:5px 8px}
 .mo .mt{min-width:0}
-.mo{display:flex;gap:12px;align-items:center;width:100%;border:0;background:transparent;text-align:left;padding:10px 12px;border-radius:14px}
+.mo{display:flex;gap:12px;align-items:center;width:100%;border:0;background:transparent;text-align:left;padding:7px 12px;border-radius:12px}
 .mo:hover{background:#ffffff12}
-.mo b{display:block;font-size:15px;font-weight:600}.mo .mt span{font-size:13px;color:#a3abbd;line-height:1.45}
+.mo b{display:block;font-size:14.5px;font-weight:600;line-height:1.3}.mo .mt span{font-size:12.5px;color:#a3abbd;line-height:1.4}
 .mo .ic{margin-left:auto;color:var(--c1)}
+@media (max-width:999px){ #models{padding:5px} #models p.mh{padding:4px 12px 2px} .msep{margin:4px 8px} .mo{padding:5px 12px} }
 #effort{color:#98a1b5}
 
 main{flex:1;min-height:0;display:flex}
@@ -545,17 +546,24 @@ function growth(){
   return { qa:KB.qa.filter(q=>(q.trust??.7)>=.5).length, sure:KB.qa.filter(q=>q.trust>=.8).length, asked, solo:asked? Math.floor(100*solo/asked) : 0 };
 }
 let level = 0;
-// 모델 선택칸에 보이는 두 모델. 자동 성장 단계(MODELS[level])의 색·아이콘·hop 위에 얹힌다
+// 모델 선택칸에 보이는 네 모델. hop=사실을 이어 생각하는 깊이, ease=배운 답을 믿는 정도, key=모델별 로컬 학습 저장소
 const PICKS = [
-  { id:"zero-1.0", v:"1.0", name:"Zero 1.0", say:"기본 안정 버전이에요.", ease:0, hop:0, key:"vector_learned_zero_1_0" },
-  { id:"zero-1.1", v:"1.1", name:"Zero 1.1", say:"학습을 강화한 버전이에요. 배운 걸 더 잘 써요.", ease:.01, hop:0, key:"vector_learned_zero_1_1" }
+  { id:"zero-1.0", v:"1.0", name:"Zero 1.0", say:"기본 안정 버전이에요.", hop:2, ease:0, key:"vector_model_mem_1_0", color:["#5cf2db","#388cff","#8c4dff","#ff73bf"] },
+  { id:"zero-1.1", v:"1.1", name:"Zero 1.1", say:"학습을 강화한 버전이에요.", hop:2, ease:.015, key:"vector_model_mem_1_1", color:["#7dd3fc","#38bdf8","#2dd4bf","#34d399"] },
+  { id:"zero-1.5", v:"1.5", name:"Zero 1.5", say:"연결 깊이 3 · 더 넓게 이어요.", hop:3, ease:.03, key:"vector_model_mem_1_5", color:["#c9a2ff","#8a4bff","#ff4fb0","#7fd4ff"] },
+  { id:"zero-2.0", v:"2.0", name:"Zero 2.0", say:"연결 깊이 4 · 더 깊게 이어요.", hop:4, ease:.06, key:"vector_model_mem_2_0", color:["#ffe08a","#ff8a3d","#ff3d6e","#b98cff"] }
 ];
-let modelPick = PICKS.find(p=>p.id===localStorage.getItem("vector_model_pick")) || PICKS[0];
-function model(){ const b=MODELS[level], p=modelPick; return { ...b, v:p.v, name:p.name, ease:(b.ease||0)+p.ease, hop:(b.hop||0)+p.hop, color:b.color, key:p.key, pick:p.id }; }
+function pickOf(v){ return PICKS.find(p=>p.v===v) || PICKS[0]; }
+function manualPick(){ try{ return PICKS.find(p=>p.id===localStorage.getItem("vector_model_pick")) || null; }catch(e){ return null; } }
+let modelPick = manualPick() || PICKS[0];
+function model(){ const b=MODELS[level], p=modelPick; return { ...b, ...p, need:b.need }; } // 고른 모델이 성장 단계의 색·hop 위에 얹힌다
 // ---------- 모델별 로컬 학습: 기기(localStorage)에 모델마다 따로 쌓이고 서버 공통 지식 위에 얹힌다 ----------
 const LEARN_EMPTY = () => ({ v:1, at:0, seq:0, taught:[], over:{}, log:[], stats:{ good:0, bad:0, teach:0 } });
 function loadLearn(p=modelPick){
-  let o=null; try{ o=JSON.parse(localStorage.getItem(p.key)||"null"); }catch(e){}
+  let raw=null; try{ raw=localStorage.getItem(p.key); }catch(e){}
+  const OLD={"vector_model_mem_1_0":"vector_learned_zero_1_0","vector_model_mem_1_1":"vector_learned_zero_1_1"};
+  if(!raw && OLD[p.key]){ try{ const old=localStorage.getItem(OLD[p.key]); if(old){ localStorage.setItem(p.key, old); raw=old; } }catch(e){} } // 예전 키에 있던 학습은 새 키로 옮긴다
+  let o=null; try{ o=JSON.parse(raw||"null"); }catch(e){}
   o=Object.assign(LEARN_EMPTY(), o||{});
   o.taught=Array.isArray(o.taught)?o.taught:[]; o.over=o.over&&typeof o.over==="object"?o.over:{}; o.log=Array.isArray(o.log)?o.log:[]; o.stats=Object.assign({good:0,bad:0,teach:0}, o.stats||{});
   return o;
@@ -575,8 +583,10 @@ function applyLocal(){
   if($("models").classList.contains("on")) drawModels();
 }
 function setModelPick(id){
-  const next=PICKS.find(p=>p.id===id); if(!next || next.id===modelPick.id) return;
+  const next=PICKS.find(p=>p.id===id); if(!next) return;
+  const same=next.id===modelPick.id;
   modelPick=next; try{ localStorage.setItem("vector_model_pick", modelPick.id); }catch(e){}
+  if(same){ if($("models").classList.contains("on")) drawModels(); return; }
   KB=viewKB(BASE); KBV++;
   onLevel(false); drawEffort(); drawTitle(); refreshAnalysis(); if(!document.body.classList.contains("started")) drawChips();
 }
@@ -1389,7 +1399,7 @@ $("scroll").addEventListener("scroll",()=>$("down").classList.toggle("on",!atEnd
 $("down").onclick=()=>$("scroll").scrollTo({ top:$("scroll").scrollHeight, behavior:"smooth" });
 function aiRow(){
   const row=document.createElement("div"); row.className="msgrow";
-  const g=document.createElement("span"); g.className="vlogo"; g.innerHTML=iconSVG(level, model().color); row.appendChild(g);
+  const g=document.createElement("span"); g.className="vlogo"; g.innerHTML=iconSVG(model().hop-2, model().color); row.appendChild(g);
   return row;
 }
 function addMsg(who, text, imgUrl, extra, old){
@@ -1446,7 +1456,7 @@ function saveMsg(who, text, extra){
 }
 function drawTitle(){
   const c=CHATS.find(x=>x.id===chatId); $("title").textContent = document.body.classList.contains("an") ? "분석" : c ? c.title : "";
-  $("growIcon").innerHTML=iconSVG(level, model().color); $("growName").textContent="Zero "+model().v;
+  $("growIcon").innerHTML=iconSVG(model().hop-2, model().color); $("growName").textContent="Zero "+model().v;
   $("growSay").textContent = `배운 것 ${show(KB.qa.length+cellCount())}개`; $("grow").disabled = !adminCode;
 }
 $("grow").onclick=()=>{ if(adminCode) $("tabAn").click(); };
@@ -1505,9 +1515,19 @@ function drawModels(){
 }
 function drawEffort(){ $("effort").textContent=effort.name; }
 function showModels(on){
-  if(on){ drawModels(); const top=$("box").getBoundingClientRect().top; $("models").style.maxHeight=Math.max(120,Math.min(560,Math.round(top-18)))+"px"; } // 화면 위로 넘치지 않게 남은 높이에 맞춘다
-  $("models").classList.toggle("on",on); $("modelBtn").setAttribute("aria-expanded",on);
+  const m=$("models");
+  if(on){
+    drawModels();
+    const r=$("modelBtn").getBoundingClientRect(), w=Math.min(290, innerWidth-16);
+    m.style.width=w+"px";
+    m.style.left=Math.max(8, Math.min(innerWidth-w-8, Math.round(r.right-w)))+"px";
+    m.style.right="auto";
+    m.style.bottom=Math.max(8, Math.round(innerHeight-r.top+8))+"px";
+    m.style.maxHeight=Math.max(140, Math.min(Math.round(innerHeight*.75), Math.round(r.top-16)))+"px";
+  } // 버튼 바로 위에 붙어 화면 밖으로 넘치지 않게 남은 높이에 맞춘다
+  m.classList.toggle("on",on); $("modelBtn").setAttribute("aria-expanded",on);
 }
+document.body.appendChild($("models")); // 입력창(backdrop-filter) 밖으로 꺼내 화면에 붙어 뜨게 한다
 $("modelBtn").onclick=e=>{ e.stopPropagation(); showModels(!$("models").classList.contains("on")); };
 document.addEventListener("click",e=>{ if(!$("models").contains(e.target)) showModels(false); });
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ showModels(false); closeDrawer(); } });
@@ -1763,15 +1783,16 @@ function iconSVG(n, c){
 function paint(){
   const c = model().color, st = document.documentElement.style;
   c.slice(0,3).forEach((x,i)=>st.setProperty("--c"+(i+1), x));
-  $("logo").innerHTML = iconSVG(level, c);
-  $("favicon").href = "data:image/svg+xml,"+encodeURIComponent(iconSVG(level, c));
+  $("logo").innerHTML = iconSVG(model().hop-2, c);
+  $("favicon").href = "data:image/svg+xml,"+encodeURIComponent(iconSVG(model().hop-2, c));
   if(zero) zero.color(c);
 }
 function onLevel(up){
+  if(!manualPick()) modelPick=pickOf(MODELS[level].v); // 직접 고른 적이 없으면 성장 단계를 따라간다
   paint();
   const name = "Zero "+model().v;
   $("ver").textContent = $("heroVer").textContent = name; if($("models").classList.contains("on")) drawModels(); document.title = "Vector "+name;
-  if(zero){ zero.arms(2+level); if(up) zero.burst(); }
+  if(zero){ zero.arms(model().hop); if(up) zero.burst(); }
   if(up){ const sv=MODELS[level].v, d=document.createElement("div"); d.className="up"; d.textContent=`Vector Zero ${sv}${sv.endsWith("5")?"로":"으로"} 성장했어요`; begin(); $("msgs").appendChild(d); toEnd(); }
 }
 function drawLevel(){
