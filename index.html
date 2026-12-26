@@ -54,12 +54,16 @@ body:not(.nosb) #openSide{display:none}
 #modelBtn{display:flex;align-items:center;gap:5px;height:40px;border:0;background:transparent;border-radius:99px;padding:0 10px 0 13px;font-size:14.5px;color:#cbd2e1;white-space:nowrap;flex-shrink:0}
 #modelBtn:hover,#modelBtn[aria-expanded=true]{background:#ffffff14;color:#fff}
 #modelBtn .ic{width:16px;height:16px;color:#9aa3b6}
-#models{position:absolute;right:0;bottom:calc(100% + 10px);width:min(290px,100%);background:#151824;border:1px solid #ffffff1c;border-radius:22px;padding:8px;box-shadow:0 18px 50px #000a;display:none;z-index:9}
+#models{position:absolute;right:0;bottom:calc(100% + 10px);width:min(290px,100%);max-height:min(72dvh,560px);overflow-y:auto;background:#151824;border:1px solid #ffffff1c;border-radius:22px;padding:8px;box-shadow:0 18px 50px #000a;display:none;z-index:9}
 #models.on{display:block}
 #grow{display:flex;align-items:center;gap:11px;border:0;border-top:1px solid #ffffff12;background:transparent;margin:8px -10px -12px;padding:14px 18px;text-align:left}
 #grow:hover{background:#ffffff0a}
 #grow b{display:block;font-size:14.5px;font-weight:600}#grow small{font-size:12.5px;color:#98a1b5}
 #models p{font-size:13px;color:#98a1b5;padding:8px 12px 6px}
+#models p.mh{font-size:11.5px;font-weight:600;letter-spacing:.08em;color:#7f889d;padding:8px 12px 4px}
+#models p.mh:first-child{padding-top:4px}
+.msep{height:1px;background:#ffffff14;margin:6px 8px}
+.mo .mt{min-width:0}
 .mo{display:flex;gap:12px;align-items:center;width:100%;border:0;background:transparent;text-align:left;padding:10px 12px;border-radius:14px}
 .mo:hover{background:#ffffff12}
 .mo b{display:block;font-size:15px;font-weight:600}.mo .mt span{font-size:13px;color:#a3abbd;line-height:1.45}
@@ -281,10 +285,10 @@ body:not(.admin) :is(#tabAn,.fbtn.ok,.fbtn.no,.fbtn.forget){display:none}
           <button class="ib" id="photoBtn" title="사진 올리기" aria-label="사진 올리기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
           <input type="file" id="photoFile" accept="image/*" hidden>
           <textarea id="qin" rows="1" placeholder="무엇이든 물어보세요" aria-label="질문"></textarea>
-          <button id="modelBtn" title="추론 정도" aria-haspopup="menu"  aria-expanded="false" aria-controls="models"><span id="ver">Zero 1.0</span><span id="effort">미디엄</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.500 6 6 6-6"/></svg></button>
+          <button id="modelBtn" title="모델 및 추론 정도" aria-haspopup="menu"  aria-expanded="false" aria-controls="models"><span id="ver">Zero 1.0</span><span id="effort">미디엄</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.500 6 6 6-6"/></svg></button>
           <button id="sendBtn" class="empty" title="보내기" aria-label="보내기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.500M6 11.200l6-6 6 6"/></svg></button>
           <button id="stopBtn" title="멈추기" aria-label="멈추기"><svg class="ic" viewBox="0 0 24 24"><rect x="7.500" y="7.500" width="9" height="9" rx="1.500" fill="currentColor"/></svg></button>
-          <div id="models" role="menu" aria-label="추론 정도"></div>
+          <div id="models" role="menu" aria-label="모델 및 추론 정도"></div>
         </div>
         <div id="chips"></div>
       </div>
@@ -522,12 +526,12 @@ const SENSE = {"d": 32, "w": "수 이 및 있다 있는 있습니다 그 호텔 
 let KBV = 0; // 지식이 바뀔 때마다 1씩 커진다
 // ---------- 지식 저장소 ----------
 const EMPTY = () => ({ lastSync:0, rev:"", qa:[], variants:[], facts:[], templates:[], edges:[], photos:[], grids:[], lexicon:[], crafts:[], topics:[], log:[] });
-let KB = EMPTY();
+let KB = EMPTY(), BASE = EMPTY(); // BASE: 서버 공통 지식, KB: 여기에 지금 고른 모델의 로컬 학습을 얹은 것
 // 배운 것이 많아지면 localStorage(5MB)를 넘으므로 IndexedDB에 둔다. 안 되는 브라우저에서는 그냥 매번 받는다
 const idb = (mode, fn) => new Promise(res=>{ try{ const o=indexedDB.open("vector",1); o.onupgradeneeded=()=>o.result.createObjectStore("kb"); o.onerror=()=>res(null); o.onsuccess=()=>{ const t=o.result.transaction("kb",mode), r=fn(t.objectStore("kb")); t.oncomplete=()=>{ res(r.result); o.result.close(); }; t.onerror=()=>res(null); }; }catch(e){ res(null); } });
-const loaded = (async()=>{ const s=await Promise.race([idb("readonly",s=>s.get("kb3")), new Promise(r=>setTimeout(r,1500))]); if(s && s.lastSync && !KB.lastSync){ KB=Object.assign(EMPTY(),s); KBV++; } localStorage.removeItem("vector_kb_v2"); })();
+const loaded = (async()=>{ const s=await Promise.race([idb("readonly",s=>s.get("kb3")), new Promise(r=>setTimeout(r,1500))]); if(s && s.lastSync && !BASE.lastSync){ BASE=Object.assign(EMPTY(),s); KB=viewKB(BASE); KBV++; } localStorage.removeItem("vector_kb_v2"); })();
 let LOG = []; try{ LOG = JSON.parse(localStorage.getItem("vector_log")||"[]"); }catch(e){}
-function saveKB(){ idb("readwrite",s=>s.put(KB,"kb3")); }
+function saveKB(){ idb("readwrite",s=>s.put(BASE,"kb3")); }
 function saveLog(){ try{ localStorage.setItem("vector_log", JSON.stringify(LOG.slice(-400))); }catch(e){} }
 let history = [];
 // ---------- 모델 단계: 기준을 모두 넘으면 자동으로 다음 단계가 된다 ----------
@@ -541,7 +545,41 @@ function growth(){
   return { qa:KB.qa.filter(q=>(q.trust??.7)>=.5).length, sure:KB.qa.filter(q=>q.trust>=.8).length, asked, solo:asked? Math.floor(100*solo/asked) : 0 };
 }
 let level = 0;
-function model(){ return MODELS[level]; }
+// 모델 선택칸에 보이는 두 모델. 자동 성장 단계(MODELS[level])의 색·아이콘·hop 위에 얹힌다
+const PICKS = [
+  { id:"zero-1.0", v:"1.0", name:"Zero 1.0", say:"기본 안정 버전이에요.", ease:0, hop:0, key:"vector_learned_zero_1_0" },
+  { id:"zero-1.1", v:"1.1", name:"Zero 1.1", say:"학습을 강화한 버전이에요. 배운 걸 더 잘 써요.", ease:.01, hop:0, key:"vector_learned_zero_1_1" }
+];
+let modelPick = PICKS.find(p=>p.id===localStorage.getItem("vector_model_pick")) || PICKS[0];
+function model(){ const b=MODELS[level], p=modelPick; return { ...b, v:p.v, name:p.name, ease:(b.ease||0)+p.ease, hop:(b.hop||0)+p.hop, color:b.color, key:p.key, pick:p.id }; }
+// ---------- 모델별 로컬 학습: 기기(localStorage)에 모델마다 따로 쌓이고 서버 공통 지식 위에 얹힌다 ----------
+const LEARN_EMPTY = () => ({ v:1, at:0, seq:0, taught:[], over:{}, log:[], stats:{ good:0, bad:0, teach:0 } });
+function loadLearn(p=modelPick){
+  let o=null; try{ o=JSON.parse(localStorage.getItem(p.key)||"null"); }catch(e){}
+  o=Object.assign(LEARN_EMPTY(), o||{});
+  o.taught=Array.isArray(o.taught)?o.taught:[]; o.over=o.over&&typeof o.over==="object"?o.over:{}; o.log=Array.isArray(o.log)?o.log:[]; o.stats=Object.assign({good:0,bad:0,teach:0}, o.stats||{});
+  return o;
+}
+function saveLearn(o, p=modelPick){ o.at=Date.now(); try{ localStorage.setItem(p.key, JSON.stringify(o)); }catch(e){} }
+function learnedCount(p){ const o=loadLearn(p); return o.taught.length+Object.keys(o.over).length; }
+function viewKB(base){ // 서버 공통 지식 위에 고른 모델의 로컬 학습(추가한 답·고친 답·확실한 답 표시)을 얹는다
+  const o=loadLearn(), keys=Object.keys(o.over);
+  if(!o.taught.length && !keys.length) return base;
+  const qa=base.qa.map(q=>o.over[q.id]?{ ...q, ...o.over[q.id] }:q);
+  for(const l of o.taught) qa.push({ ...l });
+  return { ...base, qa };
+}
+function applyLocal(){
+  KB=viewKB(BASE); KBV++;
+  drawTitle(); refreshAnalysis(); if(!document.body.classList.contains("started")) drawChips();
+  if($("models").classList.contains("on")) drawModels();
+}
+function setModelPick(id){
+  const next=PICKS.find(p=>p.id===id); if(!next || next.id===modelPick.id) return;
+  modelPick=next; try{ localStorage.setItem("vector_model_pick", modelPick.id); }catch(e){}
+  KB=viewKB(BASE); KBV++;
+  onLevel(false); drawEffort(); drawTitle(); refreshAnalysis(); if(!document.body.classList.contains("started")) drawChips();
+}
 function checkLevel(){ // 한 번 오른 단계는 기준의 80% 아래로 떨어질 때만 내려간다
   if(!serverDays) return;
   const g = growth(), had = Number(localStorage.getItem("vector_level")||0); let n=0;
@@ -605,8 +643,8 @@ async function doSync(){
   try{
     const { data: st, error: stErr } = await sb.from("settings").select("key,value"); if(stErr) throw new Error("settings: "+stErr.message);
     const rev = (st||[]).find(x=>x.key==="rev")?.value||"0"; studyOff = (st||[]).find(x=>x.key==="study_off")?.value==="1"; startDay = (st||[]).find(x=>x.key==="start_day")?.value||"";
-    const full = needFull || !KB.lastSync || rev!==KB.rev, since = full ? 0 : KB.lastSync, startedAt = Date.now();
-    const K = full ? EMPTY() : { ...KB };
+    const full = needFull || !BASE.lastSync || rev!==BASE.rev, since = full ? 0 : BASE.lastSync, startedAt = Date.now();
+    const K = full ? EMPTY() : { ...BASE };
     const merge = (a,b) => { if(!b.length) return a; const m=new Map(a.map(x=>[x.id,x])); for(const x of b) m.set(x.id,x); return [...m.values()]; };
     const [qa,vars,facts,tpl,photos,grids,lex,crafts] = await Promise.all([
       fetchPaged("qa","id,question,answer,intent,trust,src,alts,says,parent_id,expires_at", q=>q.gt("updated_at",since-(full?1:0)).order("id")),
@@ -621,8 +659,8 @@ async function doSync(){
     const { data: ds } = await sb.from("day_stats").select("day,solo,api,good,bad,study").order("day",{ascending:false}).range(0,29); if(ds) serverDays=ds.reverse();
     if(adminCode) await syncStudy(K);
     K.lastSync=startedAt-20000; K.rev=rev; needFull=false;
-    const changed = full || qa.length || facts.length || grids.length || lex.length!==KB.lexicon.length;
-    KB=K; if(changed) KBV++;
+    const changed = full || qa.length || facts.length || grids.length || lex.length!==BASE.lexicon.length;
+    BASE=K; KB=viewKB(BASE); if(changed) KBV++;
     saveKB(); checkLevel(); refreshAnalysis(); drawTitle(); if(!document.body.classList.contains("started")) drawChips();
     // 한 시간마다 하는 공부를 사이트에서도 깨운다. 서버가 너무 잦으면 알아서 건너뛴다
     const lastS = Number(localStorage.getItem("vector_study")||0);
@@ -1380,7 +1418,7 @@ function addMsg(who, text, imgUrl, extra, old){
       };
       ok.onclick=()=>pick(true); no.onclick=()=>pick(false);
       row.append(ok,no);
-      if(extra.learned) row.appendChild(forgetButton(extra.learned, row));
+      if(extra.learned) row.appendChild(forgetButton(extra.learned, row, extra.localLearn));
     }
     wrap.appendChild(row);
   } else {
@@ -1456,11 +1494,20 @@ function side(open){ document.body.classList.toggle("nosb",!open); if(wide.match
 function closeDrawer(){ if(!wide.matches) side(false); }
 $("openSide").onclick=()=>side(true); $("closeSide").onclick=()=>side(false); $("shade").onclick=()=>side(false);
 function drawModels(){
-  $("models").innerHTML = '<p>추론 정도</p>'+EFFORTS.map(e=>`<button class="mo" role="menuitemradio" aria-checked="${e===effort}" data-e="${e.id}"><span class="mt"><b>${e.name}</b><span>${e.say}</span></span>${e===effort?ic("check"):""}</button>`).join("");
-  for(const b of $("models").querySelectorAll(".mo")) b.onclick=()=>{ effort=EFFORTS.find(e=>e.id===b.dataset.e); localStorage.setItem("vector_effort",effort.id); drawEffort(); showModels(false); $("modelBtn").focus(); };
+  const mh = PICKS.map(m=>{ const n=learnedCount(m); return `<button class="mo" role="menuitemradio" aria-checked="${m.id===modelPick.id}" data-m="${m.id}"><span class="mt"><b>${m.name}</b><span>${m.say}${n?` · 로컬 학습 ${n}개`:""}</span></span>${m.id===modelPick.id?ic("check"):""}</button>`; }).join("");
+  const eh = EFFORTS.map(e=>`<button class="mo" role="menuitemradio" aria-checked="${e===effort}" data-e="${e.id}"><span class="mt"><b>${e.name}</b><span>${e.say}</span></span>${e===effort?ic("check"):""}</button>`).join("");
+  $("models").innerHTML = `<p class="mh">모델</p>${mh}<div class="msep" role="separator"></div><p class="mh">추론 정도</p>${eh}`;
+  for(const b of $("models").querySelectorAll(".mo")) b.onclick=()=>{
+    if(b.dataset.m) setModelPick(b.dataset.m);
+    else{ effort=EFFORTS.find(e=>e.id===b.dataset.e); localStorage.setItem("vector_effort",effort.id); drawEffort(); }
+    showModels(false); $("modelBtn").focus();
+  };
 }
 function drawEffort(){ $("effort").textContent=effort.name; }
-function showModels(on){ if(on) drawModels(); $("models").classList.toggle("on",on); $("modelBtn").setAttribute("aria-expanded",on); }
+function showModels(on){
+  if(on){ drawModels(); const top=$("box").getBoundingClientRect().top; $("models").style.maxHeight=Math.max(120,Math.min(560,Math.round(top-18)))+"px"; } // 화면 위로 넘치지 않게 남은 높이에 맞춘다
+  $("models").classList.toggle("on",on); $("modelBtn").setAttribute("aria-expanded",on);
+}
 $("modelBtn").onclick=e=>{ e.stopPropagation(); showModels(!$("models").classList.contains("on")); };
 document.addEventListener("click",e=>{ if(!$("models").contains(e.target)) showModels(false); });
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ showModels(false); closeDrawer(); } });
@@ -1496,37 +1543,81 @@ async function tryLogin(text){
   return true;
 }
 let target = null; // 관리자가 평가할 방금 답 { question, answer, used }
+function findQa(id){ return BASE.qa.find(q=>String(q.id)===String(id)); }
+function localQA(o,id){ return o.taught.find(q=>String(q.id)===String(id)); }
+function nextLocalId(o){ o.seq=(o.seq||0)+1; return "lq"+o.seq; }
+function learnLog(o, kind, q, a){ o.log.push({ at:Date.now(), kind, q:String(q||"").slice(0,160), a:String(a||"").slice(0,240) }); o.log=o.log.slice(-60); o.stats[kind]=(o.stats[kind]||0)+1; }
+function removeLocalQA(id){
+  const o=loadLearn(); let hit=false;
+  const i=o.taught.findIndex(q=>String(q.id)===String(id)); if(i>=0){ o.taught.splice(i,1); hit=true; }
+  if(o.over[id]){ delete o.over[id]; hit=true; }
+  if(hit){ saveLearn(o); applyLocal(); }
+}
+// 관리자 평가(잘했어/잘못됐어, ~)는 서버 공통 지식이 아니라 지금 고른 모델의 로컬 학습에만 저장한다
 async function judge(req){
-  const my = run, r = await brain({ action:"judge", ...req });
-  if(my!==run){ needFull=true; sync(); return true; } // 그 사이 멈췄거나 다른 대화로 옮겼다
-  if(r.kind==="good" || (r.kind==="learned" && req.target && req.target.question===r.question)) noteJudge(r.kind==="good");
-  if(r.kind==="question") return false;
-  if(r.kind==="nothing") addMsg("ai","아직 평가할 답이 없어. 먼저 질문해 줘.");
-  else if(r.kind==="doubt") addMsg("ai",(r.reason||"사실과 다른 것 같아.")+"\n그래서 이건 배우지 않았어.");
-  else{
-    needFull = true; await sync();
-    if(r.kind==="good") addMsg("ai", r.kept===false ? "고마워. 이 답은 그때그때 만드는 거라 따로 저장하지는 않았어." : "좋아. 이 답은 확실히 기억할게.");
-    else{
-      target = { question:r.question, answer:r.answer, used:["qa:"+r.qaId, ...r.factIds.map(id=>"fact:"+id)] };
-      history.push({ q:r.question, a:r.answer, full:r.question, qid:r.qaId });
-      lastTrace = { q:r.question, text:r.answer, method:"api", conf:1, used:target.used, path:conceptsIn(r.question+" "+r.answer),
-        trace:["관리자의 평가를 받음","제미나이가 평가에 맞게 답을 새로 씀","예전 답을 새 답으로 바꿈"], thought:r.thought, solo:false };
-      refreshAnalysis();
-      addMsg("ai",`다시 배웠어. "${r.question}"에는 이제 이렇게 답할게.\n\n${r.answer}`, null, { wrongable:true, target, learned:target.used });
+  const text=String(req.text||"").trim(); let kind=null, fix="";
+  if(req.good===true) kind="good"; else if(req.good===false) kind="bad";
+  else if(/^(잘했어|잘했어요|잘했|좋아요?|맞아요?|맞았어|정확해|굿|good)[\s!.~]*$/i.test(text)) kind="good";
+  else{ const b=text.match(/^(잘못됐어|잘못됬어|잘못됐|틀렸어|틀렸|틀려|그게\s*아니야?|아니야|아니에요|다시\s*배워|고쳐줘?|정정)[\s,.:：/!-]*(.*)$/s); if(b){ kind="bad"; fix=b[2].trim(); } else return false; }
+  const t=req.target;
+  if(!t || !t.question){ addMsg("ai","아직 평가할 답이 없어. 먼저 질문해 줘."); return true; }
+  noteJudge(kind==="good");
+  const o=loadLearn(), used=Array.isArray(t.used)?t.used:[], qaIds=used.filter(u=>String(u).startsWith("qa:")).map(u=>String(u).slice(3));
+  const who="Zero "+model().v, localNote=`(${who} 로컬 학습에만 저장했어.)`;
+  if(kind==="good"){
+    let kept=false;
+    for(const id of qaIds){
+      if(findQa(id)){ o.over[id]={ ...(o.over[id]||{}), trust:1, confirmed:true }; kept=true; }
+      else{ const l=localQA(o,id); if(l){ l.trust=1; l.confirmed=true; kept=true; } }
     }
+    if(!kept && t.answer){
+      o.taught.push({ id:nextLocalId(o), question:t.question, answer:t.answer, trust:1, confirmed:true, src:"local", intent:classifyIntent(t.question), alts:"", says:"", parent_id:null, created_at:Date.now() }); kept=true;
+    }
+    learnLog(o,"good",t.question,t.answer); saveLearn(o); applyLocal();
+    addMsg("ai",`좋아. 이 답은 확실히 기억할게. ${localNote}`);
+    return true;
   }
+  if(fix){
+    let id=qaIds[0]||null, qText=t.question;
+    if(id && findQa(id)){ const bq=findQa(id); qText=bq.question; o.over[id]={ ...(o.over[id]||{}), answer:fix, trust:1, confirmed:true, edited:true }; }
+    else if(id && localQA(o,id)){ const l=localQA(o,id); l.answer=fix; l.trust=1; l.confirmed=true; qText=l.question; }
+    else{ id=nextLocalId(o); o.taught.push({ id, question:qText, answer:fix, trust:1, confirmed:true, src:"local", intent:classifyIntent(qText), alts:"", says:"", parent_id:null, created_at:Date.now() }); }
+    learnLog(o,"bad",qText,t.answer); learnLog(o,"teach",qText,fix); saveLearn(o); applyLocal();
+    target={ question:qText, answer:fix, used:["qa:"+id] };
+    const qid=/^\d+$/.test(String(id))?Number(id):id;
+    history.push({ q:qText, a:fix, full:qText, qid });
+    lastTrace={ q:qText, text:fix, method:"stored", conf:.97, used:target.used, path:conceptsIn(qText+" "+fix),
+      trace:["관리자의 평가를 받음","고친 답을 "+who+" 로컬 학습에만 저장함","예전 답을 새 답으로 바꿈"], solo:true };
+    refreshAnalysis();
+    addMsg("ai",`다시 배웠어. "${qText}"에는 이제 이렇게 답할게.\n\n${fix}`, null, { wrongable:true, target, learned:target.used, localLearn:true });
+    return true;
+  }
+  for(const id of qaIds){
+    if(findQa(id)) o.over[id]={ ...(o.over[id]||{}), trust:.2, confirmed:false, bad:true };
+    else{ const l=localQA(o,id); if(l){ l.trust=.2; l.confirmed=false; } }
+  }
+  learnLog(o,"bad",t.question,t.answer); saveLearn(o); applyLocal();
+  addMsg("ai", qaIds.length ? `알겠어. 이 답은 ${who}에서 다시 쓰지 않을게. 어떻게 고쳐야 하는지 "잘못됐어, ~"처럼 알려 주면 다시 배울게.` : "알겠어. 어떻게 고쳐야 하는지 \"잘못됐어, ~\"처럼 알려 주면 다시 배울게.");
   return true;
 }
-function forgetButton(used, row){
+function forgetButton(used, row, local){
   const del=fbtn("forget","bin","이 답 잊기");
   del.onclick=async()=>{
     if(!adminCode){ showBanner("관리자 모드에서만 지울 수 있어요."); return; }
     const t=del.querySelector(".t"); if(!del.dataset.sure){ del.dataset.sure=1; t.textContent="한 번 더 누르면 지워요"; setTimeout(()=>{ delete del.dataset.sure; t.textContent="이 답 잊기"; },3000); return; }
     del.disabled=true;
     try{
-      for(const u of used){ const [type,id]=u.split(":"); await brain({ action:"delete", code:adminCode, type, id:Number(id) }); }
-      if(target && target.used===used) target=null;
-      row.textContent="잊었어"; row.style.cssText="color:var(--dim);font-size:13px"; needFull=true; sync();
+      if(local){
+        const o=loadLearn(); let hit=false;
+        for(const u of used){ const [type,id]=String(u).split(":"); if(type!=="qa") continue; const i=o.taught.findIndex(q=>String(q.id)===String(id)); if(i>=0){ o.taught.splice(i,1); hit=true; } if(o.over[id]){ delete o.over[id]; hit=true; } }
+        if(hit){ saveLearn(o); applyLocal(); }
+        if(target && target.used===used) target=null;
+        row.textContent="잊었어"; row.style.cssText="color:var(--dim);font-size:13px";
+      } else {
+        for(const u of used){ const [type,id]=u.split(":"); await brain({ action:"delete", code:adminCode, type, id:Number(id) }); }
+        if(target && target.used===used) target=null;
+        row.textContent="잊었어"; row.style.cssText="color:var(--dim);font-size:13px"; needFull=true; sync();
+      }
     }catch(e){ del.disabled=false; showBanner("지우지 못했어요. 다시 눌러 주세요."); }
   };
   return del;
@@ -1681,13 +1772,13 @@ function onLevel(up){
   const name = "Zero "+model().v;
   $("ver").textContent = $("heroVer").textContent = name; if($("models").classList.contains("on")) drawModels(); document.title = "Vector "+name;
   if(zero){ zero.arms(2+level); if(up) zero.burst(); }
-  if(up){ const d=document.createElement("div"); d.className="up"; d.textContent=`Vector ${name}${model().v.endsWith("5")?"로":"으로"} 성장했어요`; begin(); $("msgs").appendChild(d); toEnd(); }
+  if(up){ const sv=MODELS[level].v, d=document.createElement("div"); d.className="up"; d.textContent=`Vector Zero ${sv}${sv.endsWith("5")?"로":"으로"} 성장했어요`; begin(); $("msgs").appendChild(d); toEnd(); }
 }
 function drawLevel(){
-  const next = MODELS[level+1], g = growth();
-  $("lvName").textContent = "Vector Zero "+model().v;
+  const cur = MODELS[level], next = MODELS[level+1], g = growth();
+  $("lvName").textContent = "Vector Zero "+cur.v + (cur.v!==model().v ? ` · 고른 모델 Zero ${model().v}` : "");
   $("lvNext").textContent = next ? `아래 기준을 모두 채우면 Zero ${next.v}${next.v.endsWith("5")?"가":"이"} 돼요` : "가장 높은 단계예요";
-  $("lvBars").innerHTML = Object.entries((next||MODELS[level]).need).map(([k,n])=>`<div class="lv"><div><span>${LV_TEXT[k][0]}</span><b>${g[k]} / ${n}${LV_TEXT[k][1]}</b></div><u><i style="width:${Math.min(100,100*g[k]/n)}%"></i></u></div>`).join("");
+  $("lvBars").innerHTML = Object.entries((next||cur).need).map(([k,n])=>`<div class="lv"><div><span>${LV_TEXT[k][0]}</span><b>${g[k]} / ${n}${LV_TEXT[k][1]}</b></div><u><i style="width:${Math.min(100,100*g[k]/n)}%"></i></u></div>`).join("");
 }
 
 // ---------- 3D 개념 지도 ----------
@@ -1900,7 +1991,7 @@ function renderKb(){
     const del=document.createElement("button"); del.className="del"; del.textContent="×"; del.title="지우기"; del.setAttribute("aria-label","지우기");
     del.onclick=async ()=>{
       if(!adminCode || !confirm("이 조각을 지울까요?")) return;
-      try{ await brain({ action:"delete", code:adminCode, type:kbTab, id:r.id }); needFull=true; sync(); }
+      try{ if(kbTab==="qa" && !/^\d+$/.test(String(r.id))) removeLocalQA(String(r.id)); else{ await brain({ action:"delete", code:adminCode, type:kbTab, id:r.id }); needFull=true; sync(); } }
       catch(e){ showBanner("지우지 못했어요. 다시 눌러 주세요."); }
     };
     d.appendChild(del); box.appendChild(d);
