@@ -54,21 +54,33 @@ body:not(.nosb) #openSide{display:none}
 #modelBtn{display:flex;align-items:center;gap:5px;height:40px;border:0;background:transparent;border-radius:99px;padding:0 10px 0 13px;font-size:14.5px;color:#cbd2e1;white-space:nowrap;flex-shrink:0}
 #modelBtn:hover,#modelBtn[aria-expanded=true]{background:#ffffff14;color:#fff}
 #modelBtn .ic{width:16px;height:16px;color:#9aa3b6}
-#models{position:fixed;right:12px;bottom:70px;width:min(290px,calc(100vw - 16px));max-height:75dvh;overflow-y:auto;background:#151824;border:1px solid #ffffff1c;border-radius:22px;padding:6px;box-shadow:0 18px 50px #000a;display:none;z-index:50}
+#models{position:fixed;right:12px;bottom:70px;width:min(290px,calc(100vw - 16px));max-height:75dvh;overflow-y:auto;background:#151824;border:1px solid #ffffff1c;border-radius:22px;padding:5px;box-shadow:0 18px 50px #000a;display:none;z-index:50}
 #models.on{display:block}
+#effortSub{position:fixed;display:none;width:224px;max-height:70dvh;overflow-y:auto;background:#151824;border:1px solid #ffffff1c;border-radius:18px;padding:5px;box-shadow:0 18px 50px #000a;z-index:51}
+#effortSub.on{display:block;animation:subIn .13s ease-out}
+@keyframes subIn{from{opacity:0;transform:translateX(-5px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){ #effortSub.on{animation:none} }
 #grow{display:flex;align-items:center;gap:11px;border:0;border-top:1px solid #ffffff12;background:transparent;margin:8px -10px -12px;padding:14px 18px;text-align:left}
 #grow:hover{background:#ffffff0a}
 #grow b{display:block;font-size:14.5px;font-weight:600}#grow small{font-size:12.5px;color:#98a1b5}
 #models p{font-size:13px;color:#98a1b5;padding:8px 12px 6px}
-#models p.mh{font-size:11px;font-weight:600;letter-spacing:.08em;color:#7f889d;padding:6px 12px 2px}
-#models p.mh:first-child{padding-top:2px}
-.msep{height:1px;background:#ffffff14;margin:5px 8px}
+#models p.mh,#effortSub p.mh{font-size:11px;font-weight:600;letter-spacing:.08em;color:#7f889d;padding:4px 12px 2px}
+#models p.mh:first-child,#effortSub p.mh:first-child{padding-top:1px}
+.msep{height:1px;background:#ffffff14;margin:3px 8px}
 .mo .mt{min-width:0}
-.mo{display:flex;gap:12px;align-items:center;width:100%;border:0;background:transparent;text-align:left;padding:7px 12px;border-radius:12px}
-.mo:hover{background:#ffffff12}
-.mo b{display:block;font-size:14.5px;font-weight:600;line-height:1.3}.mo .mt span{font-size:12.5px;color:#a3abbd;line-height:1.4}
+.mo{display:flex;gap:12px;align-items:center;width:100%;border:0;background:transparent;text-align:left;padding:4px 12px;border-radius:12px}
+.mo:hover,.mo:focus-visible{background:#ffffff12}
+.mo b{display:block;font-size:14.5px;font-weight:600;line-height:1.3}.mo .mt span{font-size:12.5px;color:#a3abbd;line-height:1.35}
 .mo .ic{margin-left:auto;color:var(--c1)}
-@media (max-width:999px){ #models{padding:5px} #models p.mh{padding:4px 12px 2px} .msep{margin:4px 8px} .mo{padding:5px 12px} }
+.mo.meff{gap:6px}
+.mo.meff .mt{flex:1 1 auto}
+.mo.meff[aria-expanded=true]{background:#ffffff12}
+.mval{font-size:12px;line-height:1.4;color:#cbd2e1;background:#ffffff12;border:1px solid #ffffff1c;border-radius:99px;padding:2px 9px;white-space:nowrap}
+.meff .ic{margin-left:0;width:16px;height:16px;color:#9aa3b6}
+.mback{display:flex;align-items:center;gap:5px;width:100%;border:0;background:transparent;text-align:left;padding:6px 8px;border-radius:12px;font-size:14.5px;font-weight:600;color:#dfe4ef}
+.mback:hover,.mback:focus-visible{background:#ffffff12}
+.mback .ic{width:18px;height:18px;color:#9aa3b6}
+@media (max-width:999px){ #models{padding:5px} #models p.mh,#effortSub p.mh{padding:4px 12px 2px} .msep{margin:3px 8px} }
 #effort{color:#98a1b5}
 
 main{flex:1;min-height:0;display:flex}
@@ -290,6 +302,7 @@ body:not(.admin) :is(#tabAn,.fbtn.ok,.fbtn.no,.fbtn.forget){display:none}
           <button id="sendBtn" class="empty" title="보내기" aria-label="보내기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.500M6 11.200l6-6 6 6"/></svg></button>
           <button id="stopBtn" title="멈추기" aria-label="멈추기"><svg class="ic" viewBox="0 0 24 24"><rect x="7.500" y="7.500" width="9" height="9" rx="1.500" fill="currentColor"/></svg></button>
           <div id="models" role="menu" aria-label="모델 및 추론 정도"></div>
+          <div id="effortSub" role="menu" aria-label="추론 정도"></div>
         </div>
         <div id="chips"></div>
       </div>
@@ -1382,7 +1395,9 @@ const ICON = {
   ok:'<path d="M7.500 11v8.500M7.500 19.500H5a1 1 0 0 1-1-1V12a1 1 0 0 1 1-1h2.500l3.700-6.700a1.900 1.900 0 0 1 3.300 1.700L13.700 9.500h4.500a2 2 0 0 1 2 2.400l-1.200 6a2 2 0 0 1-2 1.600z"/>',
   no:'<path d="M16.500 13V4.500M16.500 4.500H19a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-2.500l-3.700 6.700a1.900 1.900 0 0 1-3.300-1.700l.800-3.500H5.800a2 2 0 0 1-2-2.400l1.200-6a2 2 0 0 1 2-1.600z"/>',
   bin:'<path d="M5 7h14M10 7V4.800h4V7M7 7l.800 12.200h8.400L17 7M10.300 10.500v5.500M13.700 10.500v5.500"/>',
-  check:'<path d="m5.500 12.500 4.200 4.200 8.800-9.200"/>'
+  check:'<path d="m5.500 12.500 4.200 4.200 8.800-9.200"/>',
+  back:'<path d="m14.500 6-6 6 6 6"/>',
+  right:'<path d="m9.500 6 6 6-6 6"/>'
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 function fbtn(cls, icon, label, title){
@@ -1503,34 +1518,103 @@ function drawChips(){ // 배운 것 가운데 바로 답할 수 있는 질문을
 function side(open){ document.body.classList.toggle("nosb",!open); if(wide.matches) localStorage.setItem("vector_side", open?"1":"0"); }
 function closeDrawer(){ if(!wide.matches) side(false); }
 $("openSide").onclick=()=>side(true); $("closeSide").onclick=()=>side(false); $("shade").onclick=()=>side(false);
-function drawModels(){
-  const mh = PICKS.map(m=>{ const n=learnedCount(m); return `<button class="mo" role="menuitemradio" aria-checked="${m.id===modelPick.id}" data-m="${m.id}"><span class="mt"><b>${m.name}</b><span>${m.say}${n?` · 로컬 학습 ${n}개`:""}</span></span>${m.id===modelPick.id?ic("check"):""}</button>`; }).join("");
-  const eh = EFFORTS.map(e=>`<button class="mo" role="menuitemradio" aria-checked="${e===effort}" data-e="${e.id}"><span class="mt"><b>${e.name}</b><span>${e.say}</span></span>${e===effort?ic("check"):""}</button>`).join("");
-  $("models").innerHTML = `<p class="mh">모델</p>${mh}<div class="msep" role="separator"></div><p class="mh">추론 정도</p>${eh}`;
-  for(const b of $("models").querySelectorAll(".mo")) b.onclick=()=>{
-    if(b.dataset.m) setModelPick(b.dataset.m);
-    else{ effort=EFFORTS.find(e=>e.id===b.dataset.e); localStorage.setItem("vector_effort",effort.id); drawEffort(); }
-    showModels(false); $("modelBtn").focus();
-  };
+// ChatGPT처럼 첫 화면엔 모델 4개와 「추론 정도 ›」 한 줄만 두고, 추론 정도는 옆(넓은 화면) 또는 같은 작은 팝업 안(모바일)에서 고른다
+let modelView = "main"; // 모바일: "main"=모델 목록, "effort"=추론 정도 화면
+let effortSubOn = false, subTimer = 0;
+const wideMenu = () => innerWidth >= 700; // 좁은 화면은 옆에 띄우면 화면 밖으로 나가므로 같은 팝업 안에서 전환
+const canHover = matchMedia("(hover:hover) and (pointer:fine)").matches;
+const effortListHTML = () => EFFORTS.map(e=>`<button class="mo" role="menuitemradio" aria-checked="${e===effort}" data-e="${e.id}"><span class="mt"><b>${e.name}</b><span>${e.say}</span></span>${e===effort?ic("check"):""}</button>`).join("");
+function setEffort(id){
+  const next = EFFORTS.find(e=>e.id===id); if(!next) return;
+  effort = next; try{ localStorage.setItem("vector_effort", effort.id); }catch(e){}
+  drawEffort();
+}
+function drawModels(view){
+  if(view) modelView = view;
+  if(wideMenu()) modelView = "main";
+  if(effortSubOn) openEffortSub(false);
+  const el = $("models");
+  if(modelView === "effort"){
+    el.innerHTML = `<button class="mback" id="effortBack" role="menuitem" aria-label="모델 목록으로 뒤로">${ic("back")}<span>추론 정도</span></button><div class="msep" role="separator"></div>${effortListHTML()}`;
+    const back = $("effortBack");
+    back.onclick = e => { e.stopPropagation(); drawModels("main"); fitModels(); const row=$("effortRow"); if(row) row.focus(); };
+    back.onkeydown = e => { if(e.key==="ArrowLeft" || e.key==="Backspace"){ e.preventDefault(); drawModels("main"); fitModels(); const row=$("effortRow"); if(row) row.focus(); } };
+  } else {
+    const mh = PICKS.map(m=>{ const n=learnedCount(m); return `<button class="mo" role="menuitemradio" aria-checked="${m.id===modelPick.id}" data-m="${m.id}"><span class="mt"><b>${m.name}</b><span>${m.say}${n?` · 로컬 학습 ${n}개`:""}</span></span>${m.id===modelPick.id?ic("check"):""}</button>`; }).join("");
+    el.innerHTML = `<p class="mh">모델</p>${mh}<div class="msep" role="separator"></div><button class="mo meff" id="effortRow" role="menuitem" aria-haspopup="menu" aria-controls="effortSub" aria-expanded="${effortSubOn&&wideMenu()}"><span class="mt"><b>추론 정도</b></span><span class="mval">${effort.name}</span>${ic("right")}</button>`;
+    const row = $("effortRow");
+    row.onmouseenter = () => { if(wideMenu() && canHover){ clearTimeout(subTimer); openEffortSub(true); } };
+    row.onmouseleave = () => { if(wideMenu() && canHover){ clearTimeout(subTimer); subTimer = setTimeout(()=>openEffortSub(false), 180); } };
+    row.onclick = e => {
+      e.stopPropagation();
+      if(wideMenu()) openEffortSub(true); // 마우스가 올라와 이미 열렸어도 닫지 않고 옆 메뉴를 연다
+      else { drawModels("effort"); fitModels(); const back=$("effortBack"); if(back) back.focus(); }
+    };
+    row.onkeydown = e => {
+      if(e.key==="ArrowRight" && wideMenu()){ e.preventDefault(); openEffortSub(true); const s=$("effortSub"), f=s.querySelector(".mo[aria-checked=true]") || s.querySelector(".mo"); if(f) f.focus(); }
+    };
+  }
+  for(const b of el.querySelectorAll(".mo[data-m]")) b.onclick = e => { e.stopPropagation(); setModelPick(b.dataset.m); showModels(false); $("modelBtn").focus(); };
+  for(const b of el.querySelectorAll(".mo[data-e]")) b.onclick = e => { e.stopPropagation(); setEffort(b.dataset.e); showModels(false); $("modelBtn").focus(); };
 }
 function drawEffort(){ $("effort").textContent=effort.name; }
+function drawEffortSub(){
+  const s = $("effortSub");
+  s.innerHTML = `<p class="mh">추론 정도</p>${effortListHTML()}`;
+  for(const b of s.querySelectorAll(".mo")) b.onclick = e => { e.stopPropagation(); setEffort(b.dataset.e); showModels(false); $("modelBtn").focus(); };
+  s.onmouseenter = () => clearTimeout(subTimer);
+  s.onmouseleave = () => { if(wideMenu() && canHover){ clearTimeout(subTimer); subTimer = setTimeout(()=>openEffortSub(false), 180); } };
+}
+function placeEffortSub(){ // 메인 팝업 옆(오른쪽 여유가 없으면 왼쪽)에 붙이고 「추론 정도」 줄 높이에 맞춘다
+  const s = $("effortSub"), m = $("models"), row = $("effortRow"); if(!s.classList.contains("on") || !row) return;
+  const sw = Math.min(224, innerWidth - 16); s.style.width = sw + "px";
+  const mr = m.getBoundingClientRect(), er = row.getBoundingClientRect(), sh = s.offsetHeight;
+  let left = mr.right + 8;
+  if(left + sw > innerWidth - 8) left = mr.left - sw - 8;
+  if(left < 8) left = Math.max(8, Math.min(innerWidth - sw - 8, mr.right - sw));
+  const top = Math.max(64, Math.min(innerHeight - sh - 8, Math.round(er.top + er.height/2 - sh/2)));
+  s.style.left = Math.round(left) + "px"; s.style.top = Math.round(Math.max(8, top)) + "px";
+}
+function openEffortSub(on){
+  const s = $("effortSub"); if(!s) return;
+  on = !!on && wideMenu() && $("models").classList.contains("on");
+  clearTimeout(subTimer);
+  if(on){ drawEffortSub(); s.classList.add("on"); placeEffortSub(); }
+  else s.classList.remove("on");
+  effortSubOn = on;
+  const row = $("effortRow"); if(row) row.setAttribute("aria-expanded", String(on));
+}
+function fitModels(){ // 버튼 바로 위에 붙이고, 상단 헤더(56px)와 겹치지 않게 top >= 64px를 남긴다
+  const m=$("models"), r=$("modelBtn").getBoundingClientRect(), w=Math.min(290, innerWidth-16);
+  m.style.width=w+"px";
+  m.style.left=Math.max(8, Math.min(innerWidth-w-8, Math.round(r.right-w)))+"px";
+  m.style.right="auto";
+  m.style.bottom=Math.max(8, Math.round(innerHeight-r.top+8))+"px";
+  m.style.top="auto";
+  m.style.maxHeight=Math.max(140, Math.round(r.top-72))+"px";
+}
 function showModels(on){
-  const m=$("models");
+  const m=$("models"), s=$("effortSub");
   if(on){
-    drawModels();
-    const r=$("modelBtn").getBoundingClientRect(), w=Math.min(290, innerWidth-16);
-    m.style.width=w+"px";
-    m.style.left=Math.max(8, Math.min(innerWidth-w-8, Math.round(r.right-w)))+"px";
-    m.style.right="auto";
-    m.style.bottom=Math.max(8, Math.round(innerHeight-r.top+8))+"px";
-    m.style.maxHeight=Math.max(140, Math.min(Math.round(innerHeight*.75), Math.round(r.top-16)))+"px";
-  } // 버튼 바로 위에 붙어 화면 밖으로 넘치지 않게 남은 높이에 맞춘다
+    effortSubOn=false; if(s) s.classList.remove("on");
+    drawModels("main"); fitModels();
+  } else if(effortSubOn || (s && s.classList.contains("on"))) openEffortSub(false);
   m.classList.toggle("on",on); $("modelBtn").setAttribute("aria-expanded",on);
 }
-document.body.appendChild($("models")); // 입력창(backdrop-filter) 밖으로 꺼내 화면에 붙어 뜨게 한다
+document.body.appendChild($("models")); document.body.appendChild($("effortSub")); // 입력창(backdrop-filter) 밖으로 꺼내 화면에 붙어 뜨게 한다
 $("modelBtn").onclick=e=>{ e.stopPropagation(); showModels(!$("models").classList.contains("on")); };
-document.addEventListener("click",e=>{ if(!$("models").contains(e.target)) showModels(false); });
-document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ showModels(false); closeDrawer(); } });
+document.addEventListener("click",e=>{ if(!$("models").contains(e.target) && !$("effortSub").contains(e.target)) showModels(false); });
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Escape") return;
+  if(effortSubOn){ openEffortSub(false); const row=$("effortRow"); if(row) row.focus(); }
+  else if($("models").classList.contains("on")){ showModels(false); $("modelBtn").focus(); }
+  else closeDrawer();
+});
+addEventListener("resize",()=>{ // 창 크기가 바뀌면 열린 팝업 위치를 다시 맞춘다
+  if(!$("models").classList.contains("on")) return;
+  if(wideMenu() && modelView!=="main") drawModels("main");
+  fitModels(); if(effortSubOn) placeEffortSub();
+});
 
 let typingEl=null;
 const zero = makeZero($("zero"), innerWidth<700);
