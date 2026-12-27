@@ -113,6 +113,7 @@ body:not(.admin) .fbtn.forget{display:none}
 .msgrow .ai{text-shadow:0 0 10px #05060b,0 0 3px #05060b;padding-top:1px}
 .msgrow .ai span{animation:word .45s ease both}
 @keyframes word{from{opacity:0;filter:blur(5px)}}
+.msg.ai .from{display:block;width:fit-content;margin-top:0;font-size:13.5px;color:#b9c1d2;text-decoration:underline;text-underline-offset:3px;padding:10px 0;margin-bottom:-8px}.msg.ai{word-break:keep-all;overflow-wrap:anywhere}.msg.ai .from:hover{color:#fff}
 .fb{grid-column:2;display:flex;align-items:center;gap:2px;margin:8px 0 0 -9px;flex-wrap:wrap}
 .fbtn{display:flex;align-items:center;gap:6px;border:0;background:transparent;border-radius:10px;color:#a9b2c5;font-size:14px;padding:7px 9px;min-height:36px}
 .fbtn .ic{width:18px;height:18px}
@@ -373,6 +374,7 @@ body:not(.admin) :is(#tabAn,.fbtn.ok,.fbtn.no,.fbtn.forget){display:none}
         <button id="exportBtn">지식 내보내기(백업)</button>
         <button id="syncBtn">서버에서 새로 받기</button>
       </div>
+      <p class="src">찾아본 글: 한국어 위키백과(CC BY-SA 4.0), 날씨: Open-Meteo(CC BY 4.0)</p>
       <p class="src">낱말의 뜻 자료: fastText 한국어 벡터(CC BY-SA 3.0)를 줄여서 씀</p>
     </section>
   </div>
@@ -615,7 +617,7 @@ function checkLevel(){ // 한 번 오른 단계는 기준의 80% 아래로 떨�
 }
 // 평가가 쌓이면 저장된 답을 쓰는 기준을 스스로 옮긴다: 틀리면 까다롭게, 맞으면 조금씩 너그럽게
 let JUDGED = []; try{ JUDGED = JSON.parse(localStorage.getItem("vector_judged")||"[]"); }catch(e){}
-function noteJudge(good){ JUDGED.push(good?1:0); JUDGED = JUDGED.slice(-40); try{ localStorage.setItem("vector_judged", JSON.stringify(JUDGED)); }catch(e){} }
+function noteJudge(good){ if(lastTrace && lastTrace.method==="mosaic") reward(good); JUDGED.push(good?1:0); JUDGED = JUDGED.slice(-40); try{ localStorage.setItem("vector_judged", JSON.stringify(JUDGED)); }catch(e){} }
 // 추론 정도: 사실을 몇 개까지 잇는지, 혼자 답할 기준을 얼마나 높게 잡는지, 모를 때 얼마나 깊이 생각하는지가 달라진다
 const EFFORTS = [
   { id:"low", name:"로우", say:"빠르게 답해요. 짧게 생각해요.", hop:-1, bar:-.03 },
@@ -1272,6 +1274,200 @@ function restyle(q, trace){
   return null;
 }
 
+// ---------- 단기 기억: 방금 나눈 이야기의 핵심만 들고 있는다 ----------
+let mem = { subject:"", state:"", mood:0, photo:null, method:"", gene:null }, pending = null;
+const QUESTION = /[?？]|(^|\s)(왜|언제|누구|누가|어디|어떻게|어케|어떡|얼마|몇|무슨|어느|뭐|뭘|뭔|무엇)|(까|냐|니|나요|가요|는데요|을래|ㄹ래|할래|줄래|죠|있어|없어|이야|거야)[.~ㅋㅎㅠ\s]*$|(알려|말해|추천|설명|해|써|고쳐|만들어|골라|찾아|보여|가르쳐|도와)\s?(줘|주라|주세요|봐|달라)|(방법|하는법|하는 법|추천|뜻|차이|이유)[.\s]*$/;
+
+// ---------- 연쇄 모자이크: 공감 + 연결 + 되묻기 조각을 이어 말한다 ----------
+// p는 기분(1 좋음, 0 보통, -1 나쁨). r 공감, i 연결(그물망에서 다음에 일어나는 일), a 되묻기
+const ST = {
+  sick:{ p:-1, re:/아파|아프(다|네|당|고|긴)|아픔|아픈\s?(듯|것|거)|배탈|감기\s?(걸|기운|온|인)|몸살|열\s?(나|남|난|이)|토했|토할|다쳤|삐었|삐끗|체했|체한|삐끗함|칼칼|욱신|쑤셔|쑤신|돌덩이|깨질\s?(거|것|듯)|생리통|부러(졌|짐)|두통|어지럽|어지러|콧물|기침|몸이?\s?안\s?좋/, r:["아이고, 많이 힘들겠다.","몸이 안 좋으면 진짜 힘들지."], i:["오늘은 무리하지 말고 쉬는 게 좋겠어.","계속 그러면 병원에 가 보는 게 좋아."], a:["언제부터 그랬어?","지금은 좀 어때?"] },
+  tired:{ p:-1, re:/피곤|졸려|졸리|졸림|졸립|지쳤|지친|기운\s?(이\s?)?없|녹초|밤\s?(샜|새웠|샘|새고)|힘도\s?없|(잠|잠을?)\s?(못\s?잤|설쳤)|힘들(다|어|었|당|네|ㅠ)|힘듦|피로/, r:["많이 지쳤구나.","오늘 정말 고생했어."], i:["잠깐 눈만 감고 있어도 조금 나아져.","오늘은 일찍 쉬는 게 좋겠다."], a:["오늘 무슨 일이 있었어?","이제 좀 쉴 수 있어?"] },
+  sad:{ p:-1, re:/슬퍼|슬프|우울|울적|속상|서글|허전|외로|외롭|서운|울었|눈물|울고\s?싶|기분\s?(이\s?)?(안\s?좋|별로|꿀꿀|나쁘|나빠)|마음이?\s?(아프|무거)|서럽|허무|쓸쓸/, r:["그랬구나, 속상했겠다.","마음이 많이 무거웠겠다."], i:["그런 날은 억지로 괜찮은 척하지 않아도 돼.","말로 꺼내 놓으면 조금 가벼워지기도 해."], a:["무슨 일이었는지 말해 줄래?","언제부터 그런 기분이었어?"] },
+  fight:{ p:-1, re:/싸웠|싸움|다퉜|다퉈|손절|삐졌|삐짐|헤어졌|차였|한판\s?했|말다툼|대들었|대들고/, r:["그랬구나, 마음이 안 좋겠다.","아이고, 신경이 많이 쓰이겠다."], i:["바로 풀려고 하지 말고 조금 시간을 두는 것도 방법이야.","서로 진정된 다음에 이야기하면 더 잘 풀려."], a:["어쩌다 그렇게 됐어?","지금은 어떤 마음이야?"] },
+  angry:{ p:-1, re:/짜증|화나|화났|화남|열\s?받|빡치|빡쳐|빡침|빡쳤|억울|어이\s?(가\s?)?없|킹받|돌아버리|미치겠|느려\s?터|빡세/, r:["그건 화날 만하다.","와, 진짜 답답했겠다."], i:["숨을 한번 크게 쉬면 조금 가라앉아.","일단 여기에 다 털어놔도 돼."], a:["무슨 일이 있었는데?","누가 그랬어?"] },
+  worry:{ p:-1, re:/걱정|불안|긴장|떨려|떨린|떨리|무서(워|웠|움)|무섭|겁나(?!\s?(좋|맛|재|웃|많))|초조/, r:["그럴 때 마음이 불안하지.","걱정이 많이 되겠다."], i:["걱정되는 걸 하나씩 적어 보면 생각보다 작아져.","천천히 숨을 쉬면 조금 나아져."], a:["어떤 게 제일 걱정돼?","지금은 좀 괜찮아?"] },
+  lose:{ p:-1, re:/(^|\s)(또\s?)?졌(어|다|음|네|당)|망했|망함|망쳤|날렸|날아갔|날려\s?먹|떨어졌(어|다|음|네)|떨어짐|실패|탈락|잃어버렸|잃어버림|고장\s?(났|남)|깨졌|깨짐|깨먹|까먹었(어|다|음|네)|놓쳤|놓침|지각했|지각함|혼났|혼남|들켰/, r:["아이고, 아쉽겠다.","헐, 그건 속상하지."], i:["한 번 그렇게 됐다고 끝난 건 아니야.","다음에는 분명 더 나아질 거야."], a:["어쩌다 그랬어?","이제 어떻게 할 거야?"] },
+  bored:{ p:-1, re:/심심|지루|노잼|재미\s?(가\s?)?없|할\s?(게|거|것|일)\s?없|할거없/, r:["그럴 때 있지.","심심하면 시간이 진짜 안 가."], i:["나랑 끝말잇기나 퀴즈를 해도 되고, 궁금한 걸 물어봐도 돼.","미뤄 둔 걸 하나 하면 시간이 금방 가."], a:["끝말잇기 할래?","퀴즈 하나 내 볼까?"] },
+  lazy:{ p:-1, re:/귀찮|(?<!연락|말)하기\s?싫|가기\s?싫|(하기|가기|기)\s?(진짜|너무|개|존나|정말)\s?싫|(출근|등교|공부|숙제|청소|운동|일어나기|일하기|씻기)\s?(가?\s?)?(하기)?\s?싫|(째고|빠지고|때려치우고)\s?싶/, r:["그 마음 알지.","진짜 하기 싫을 때가 있지."], i:["딱 5분만 해 보면 의외로 이어서 하게 돼.","제일 쉬운 것 하나만 먼저 해 봐."], a:["얼마나 남았어?","언제까지 해야 해?"] },
+  hungry:{ p:-1, re:/배고(파|프|픔|픈)|배가\s?고|출출|허기|굶었/, r:["배고프면 아무것도 안 되지.","얼른 뭐라도 먹어야겠다."], i:["바로 먹을 게 없으면 물이라도 한 잔 마셔 봐.","간단한 거라도 먼저 먹자."], a:["뭐 먹고 싶어?","집에 뭐 있어?"] },
+  cold:{ p:-1, re:/(^|\s|너무|진짜|개|존나?|겁나)(추워|춥|추움|춥다)|추워\s?죽|얼어\s?죽|손\s?시려/, r:["으, 진짜 춥겠다.","추우면 몸이 다 움츠러들지."], i:["따뜻한 걸 마시면 금방 나아져.","목이랑 손을 따뜻하게 하면 훨씬 덜 추워."], a:["지금 밖이야?","옷은 따뜻하게 입었어?"] },
+  hot:{ p:-1, re:/(^|\s|너무|진짜|개|존나?|겁나)(더워|덥|더움)|더워\s?죽|쪄\s?죽/, r:["으, 진짜 덥겠다.","더우면 아무것도 하기 싫지."], i:["물을 자주 마시는 게 좋아.","잠깐 시원한 데서 쉬자."], a:["지금 밖이야?","시원한 거 마셨어?"] },
+  busy:{ p:-1, re:/바빠|바쁘|바쁨|바빴|정신\s?없|할\s?(게|거|일)\s?(너무|개|진짜)?\s?많|(숙제|과제|일)\s?(이|가)?\s?(너무|개|진짜|산더미|많|쌓)/, r:["할 게 많아서 정신없겠다.","바쁘면 마음이 급해지지."], i:["제일 급한 것 하나부터 끝내면 숨통이 트여.","할 일을 적어 두면 머리가 조금 가벼워져."], a:["제일 급한 게 뭐야?","언제까지 해야 해?"] },
+  win:{ p:1, re:/이겼|합격|붙었(어|다|음|네)|성공(했|함|이|ㅎ|!|~)|1등|일등|백점|100점|만점|상\s?(받|탔)|당첨|승급|(시험|발표|면접)\S*\s?(잘\s?(봤|했|침|쳤))|올랐(어|다|음)|(드디어|결국)\s?\S*\s?(했|깼|됐|끝)|깼(어|다|음)|클리어|(면허|자격증|메달|금메달)\S*\s?(땄|땀|따냈)|(플레|골드|다이아|마스터|에메랄드|최고점|신기록|만렙)\S*\s?(찍|달성|갔|달았)|\d+점\s?(넘|받|맞)았?/, r:["우와, 축하해!","오, 진짜 잘했다!"], i:["그동안 노력한 게 나왔네.","이런 날은 마음껏 좋아해도 돼."], a:["기분이 어때?","누구한테 제일 먼저 말했어?"] },
+  happy:{ p:1, re:/신나|신난|행복|기뻐|기쁘|기분\s?(이\s?)?(좋|최고|굿)|재밌(었|다|당|네|음|더라)|재미있(었|다|네)|설레|설렌|설렘|두근|좋았(어|다|음)|뿌듯|개꿀|개이득|칭찬\s?(받|들)|개\s?좋/, r:["오, 좋겠다!","듣는 나도 기분이 좋아."], i:["이런 날은 기억에 오래 남아.","그 기분 오래갔으면 좋겠다."], a:["뭐가 제일 좋았어?","더 얘기해 줘. 어땠어?"] },
+  gift:{ p:1, re:/선물\s?(을|로)?\s?(받|왔|줬)|용돈\s?(을)?\s?(받|들)|월급\s?(을)?\s?(받|들어)|(새|신상)\s?\S+\s?(샀|삼|생겼)|샀(어|다|음|지롱|당)/, r:["오, 좋겠다!","우와, 신나겠다."], i:["새로 생긴 건 볼 때마다 기분이 좋지.","오래 잘 썼으면 좋겠다."], a:["마음에 들어?","제일 마음에 드는 점이 뭐야?"] },
+  tasty:{ p:1, re:/맛있(었|다|네|당|음|더라)|존맛|JMT|꿀맛|맛남/i, r:["오, 맛있었구나.","맛있는 걸 먹으면 기분이 좋아지지."], i:["잘 먹는 게 최고야.","다음에 또 먹고 싶겠다."], a:["뭐가 제일 맛있었어?","누구랑 먹었어?"] },
+  ate:{ p:0, re:/(^|\s)(다\s?)?먹(었|음|고\s?(왔|옴)|는\s?중|어\s?봤|어봄)|시켜\s?먹|마셨|마심|마시는\s?중/, r:["{X} 먹었구나.","오, {X} 먹었어?"], i:["{F}"], a:["맛은 어땠어?","배부르게 먹었어?"] },
+  sleep:{ p:0, re:/(자러|자야|잘게|자야지|자야겠|잔다|잘래|이제\s?잠|굿\s?나잇|잘\s?자)/, r:["그래, 푹 자.","오늘도 고생했어."], i:["자기 전에 화면은 잠깐 내려놓자.","좋은 꿈 꿔."], a:[""] },
+  bye:{ p:0, re:/^(나\s?)?(이제\s?)?(간다|갈게|나갔다\s?올게|다녀올게|갔다\s?올게|나\s?갈게|학교\s?간다|출근한다|씻고\s?올게|밥\s?먹고\s?올게|또\s?올게|내일\s?(또\s?)?(올게|봐|보자))/, r:["응, 다녀와.","그래, 잘 다녀와."], i:["조심히 다녀와.","기다리고 있을게."], a:[""] },
+  watch:{ p:0, re:/(영화|드라마|유튜브|웹툰|애니|경기|축구|야구|책|만화|공연|콘서트|뮤지컬)\S*\s?(\S+\s)?(봤|보는\s?중|보고\s?(왔|있)|봄|읽었|읽는\s?중)/, r:["오, 재밌는 시간 보냈네.","그런 거 볼 때 시간이 빨리 가지."], i:["다 보고 나면 이야기하고 싶어지지."], a:["어땠어?","어떤 장면이 제일 기억나?"] },
+  play:{ p:0, re:/(게임|롤|마크|배그|피파|발로|보드게임)\S*\s?(했|하는\s?중|하고\s?있|함)|놀(았|고\s?(왔|옴|있)|는\s?중)|놀러\s?(갔|왔|감)/, r:["오, 놀 때가 제일 좋지.","재밌게 놀았겠다."], i:["놀고 나면 기운이 좀 나지."], a:["누구랑 놀았어?","뭐가 제일 재밌었어?"] },
+  work:{ p:0, re:/(숙제|공부|과제|청소|설거지|운동|빨래|일|헬스|러닝|산책)\S*\s?(다\s?)?(했|끝|하는\s?중|하고\s?(있|왔|옴)|함$|함\s)|다\s?했(다|어|음|당)|퇴근(했|함|이다|!)|(드디어|이제)\s?끝/, r:["오, 고생했다.","해낸 거 멋지다."], i:["끝내고 나면 마음이 가볍지.","이제 좀 쉬어도 되겠다."], a:["얼마나 걸렸어?","이제 뭐 할 거야?"] },
+  plan:{ p:0, re:/(오늘|내일|모레|이따|이따가|주말|다음\s?주|담주|방학|저녁|점심|곧)\S*\s.*(간다|갈\s?(거|예정|듯)|가기로|만나기로|만난다|할\s?(거|예정)|하기로|가야\s?(돼|됨|해|함)|해야\s?(돼|됨|해|함)|있음|있다|시험이|약속)/, r:["오, 그런 계획이 있구나.","그날이 기다려지겠다."], i:["미리 챙길 걸 적어 두면 편해.","잘됐으면 좋겠다."], a:["준비는 다 했어?","누구랑 해?"] },
+  snow:{ p:0, re:/눈\s?(이\s?)?(온다|와(?!\s?닿)|옴|내린|내려|쌓였|펑펑|왔)/, r:["오, 눈이 오는구나.","눈 오면 세상이 조용해지지."], i:["길이 미끄러우니까 조심해.","나갈 때 따뜻하게 입어."], a:["많이 와?","밖에 나갈 거야?"] },
+  rain:{ p:0, re:/(^|\s)비\s?(가\s?)?(온다|와(?!\s?닿)|옴|내린|내려|왔|쏟아|많이\s?(온|와))/, r:["오, 비가 오는구나.","비 오는 날은 분위기가 다르지."], i:["나갈 거면 우산 꼭 챙겨.","빗소리 들으면 좀 차분해져."], a:["많이 와?","밖에 나가야 해?"] },
+  thanks:{ p:1, only:1, re:/^(진짜\s?|정말\s?|너무\s?|오\s?|아\s?)?(고마워|고맙|감사|땡큐|ㄱㅅ|ㄳ)|고마워[요!~.ㅎㅋㅠ\s]*$/, r:["도움이 됐다니 기뻐.","나도 고마워."], i:[""], a:["또 궁금한 거 있으면 말해 줘.",""] },
+  praise:{ p:1, only:1, re:/^(오\s?|와\s?|야\s?)?(너|넌|벡터|벡터야)?\s?(진짜\s?|좀\s?|꽤\s?|완전\s?|엄청\s?)?(똑똑|천재|대단|최고|귀엽|귀여|착하|멋지|멋있|잘하네|말\s?잘|잘한다|쩐다|쩌네|센스)/, r:["헤헤, 고마워.","그렇게 말해 줘서 기뻐."], i:["더 똑똑해지려고 매일 공부하고 있어."], a:["또 뭐 해 볼까?",""] },
+  deny:{ p:-1, only:1, re:/^(아니\s?)?(아닌데|아니야|아니거든|틀렸|틀린|거짓말|뻥치|뻥이|구라|그거\s?아니|그게\s?아니|이상한데|이상해|뭔\s?소리|뭔소리|뭐래|헛소리)/, r:["앗, 내가 잘못 말했을 수도 있어.","그래? 내가 틀렸나 봐."], i:[""], a:["어느 부분이 다른지 알려 줄래?","무엇에 대한 말인지 조금만 더 말해 줘."] },
+  laugh:{ p:1, only:1, re:/^(ㅋ+|ㅎ+|푸하+|하하+|웃겨|웃기다|웃기네|개웃겨|개웃기네)[ㅋㅎ\s]*$/, r:["ㅋㅋ 웃으니까 좋다.","ㅎㅎ 재밌었어?"], i:[""], a:[""] },
+  wow:{ p:0, only:1, re:/^(헐+|오+|와+|우와+|대박|아하|그렇구나|그렇군|그렇네|신기하네|신기하다|몰랐네|진짜네|(헐\s?)?대박\s?진짜네|ㅇㅈ|ㄹㅇ|인정|그치|맞아|ㄹㅇ\s?공감)[!~.ㅋㅎ\s]*$/, r:["그치?","나도 처음엔 신기했어."], i:[""], a:["더 궁금한 거 있어?",""] },
+  ok:{ p:0, only:1, re:/^(ㅇㅋ+|ㅇㅇ+|오케이?|오키|알겠어|알았어|알겠음|그래|응|웅|넵|네|좋아)[!~.ㅋㅎ\s]*$/, r:["응, 좋아.","오케이."], i:[""], a:["또 궁금한 거 있으면 말해 줘.",""] },
+};
+const NO1 = /(^|\s)(안|못|덜|별로|딱히|하나도|전혀|그만)(\s\S+)?\s*$/, NO2 = /^\S{0,3}(지|진|지는|진|질)?\s?(않|못|말)|^\S{0,4}\s?(건|거|게|것|걸|건)?\s?(아니|아님|아냐|없)|^\S{0,5}(으면|다면|라면|면\s|ㄹ까|을까|까\s?봐|뻔|려고|려나|싶|래$|대$|대\.|라던데)/;
+const BUTS = /(지만|는데|은데|ㄴ데|인데|근데|그래도|그런데|하지만|대신|반면|면서도?)/, IRONY = /\^\^|아이고\s?신나|신나라|(멋지다|최고다)\s\S*(멋|최고)|죽겠네|(나|너|내가)\s?(진짜\s?)?(천재|칭찬해|대단)|사랑하나\s?봐|(참\s?(잘|좋|고맙|대단)|퍽이나|잘도|자~?알|어련|아주\s?(잘|좋|그냥)\s?|그래\s?너\s?잘|^와\s?(진짜\s?)?(잘|대단|최고)|덕분에\s?(망|늦|기분))/;
+const BADISH = /(배탈|아프|아파|토|체했|망|졌|짜증|싫|별로|노맛|맛없|버렸|상했|쏟|흘|슬|힘들|혼났|혼남|ㅠ|ㅜ|후회|돈\s?없|비싸|살\s?쪄|살쪘|늦|못)/, GOODISH = /(좋|맛있|재밌|신나|행복|이겼|합격|최고|굿|개꿀|ㅎㅎ|기뻐|기분\s?좋)/;
+function readState(q){ // 어떤 상태인지 하나로 분명할 때만 돌려준다
+  const s=q.trim(); if(mem.method==="mosaic" && ONLYBAD.test(s)) return { id:"deny", t:ST.deny, m:"" };
+  if(s.length>40 || QUESTION.test(s)) return null;
+  const hit=Object.entries(ST).filter(([,t])=>t.re.test(s)); if(!hit.length) return null;
+  const only=hit.find(([,t])=>t.only); if(only) return { id:only[0], t:only[1], m:"" };
+  if(IRONY.test(s) || /(거|건|게|것)\s?아(니|님|냐)|[진지]는?\s?않/.test(s) || /(^|\s)(네가|니가|너가|너는|넌|네|벡터)\s/.test(s) || /(대|래|다더라|다던데)[.!~ㅋㅎㅠ\s]*$/.test(s)) return null; // 부정하는 말, 나에게 하는 말, 남의 이야기, 비꼬는 말은 넘긴다
+  if(BUTS.test(s)){ // "맛있게 먹었는데 체했어": 끝말이 나쁜 일이면 그쪽을 따르고, 아니면 넘긴다
+    const last=s.split(new RegExp(BUTS.source)).pop().trim(), x=last.length>3&&last!==s?readState(last):null; return x&&x.t.p<0?x:null;
+  }
+  const ps=new Set(hit.map(([,t])=>t.p).filter(Boolean)); if(ps.size>1) return null; // 좋은 일과 나쁜 일이 섞였다
+  hit.sort((a,b)=>Math.abs(b[1].p)-Math.abs(a[1].p)); const [id,t]=hit[0], m=s.match(t.re)[0];
+  const at=s.indexOf(m), pre=s.slice(0,at), post=s.slice(at+m.length); if(NO1.test(pre.slice(-9)) || NO2.test(post)) return null;
+  if(t.p>=0 && BADISH.test(s.replace(m," ")) || t.p<0 && GOODISH.test(s.replace(m," "))) return null;
+  if(hit.length>1 && hit[1][1].p===t.p && t.p===0) return null; // 둘 다 보통이면 무슨 이야기인지 모른다
+  return { id, t, m };
+}
+// 진화: 상태마다 조각 묶음(유전자) 몇 개를 기르고, 반응이 좋으면 점수를 올려 서로 섞는다
+let GENES = {}; try{ GENES=JSON.parse(localStorage.getItem("vector_genes")||"{}")||{}; }catch(e){}
+const rnd = n => Math.floor(Math.random()*n);
+const newGene = t => ({ g:[rnd(t.r.length), rnd(t.i.length), rnd(t.a.length)], s:1, n:0 });
+function pool(id){ const t=ST[id]; let l=GENES[id]; if(!Array.isArray(l)||!l.length||l.some(x=>!x.g||!t.r[x.g[0]]||t.i[x.g[1]]===undefined||t.a[x.g[2]]===undefined)) l=GENES[id]=Array.from({length:4},()=>newGene(t)); return l; }
+function pickGene(id){ const l=pool(id).filter(x=>x!==mem.gene||pool(id).length<2), sum=l.reduce((a,x)=>a+x.s*x.s,0); let k=Math.random()*sum; return l.find(x=>(k-=x.s*x.s)<=0)||l[0]; }
+function reward(good, trace){
+  const { gene, state }=mem; if(!gene||!ST[state]) return;
+  gene.s=Math.max(.1,Math.min(3,gene.s*(good?1.15:.5))); gene.n++; mem.gene=null;
+  const l=pool(state), t=ST[state];
+  if(l.reduce((a,x)=>a+x.n,0)%5===0 || gene.s<.3){ // 가장 약한 묶음을 버리고, 센 둘을 섞은 새 묶음을 넣는다
+    l.sort((a,b)=>b.s-a.s); const [a,b]=l; l.pop();
+    const g=a.g.map((x,i)=>Math.random()<.5?x:b.g[i]); if(Math.random()<.2){ const k=rnd(3); g[k]=rnd([t.r,t.i,t.a][k].length); }
+    l.push({ g, s:Math.max(.6,(a.s+b.s)/2*.8), n:0 }); if(trace) trace.push("진화: 약한 말 묶음을 버리고, 반응이 좋던 두 묶음을 섞음");
+  }
+  try{ localStorage.setItem("vector_genes",JSON.stringify(GENES)); }catch(e){}
+}
+function tryMosaic(q, trace){
+  const r=readState(q); if(!r) return null; const { id, t }=r;
+  let X="", F="";
+  if(id==="ate"){ // 그물망: 먹은 것에 대해 아는 사실이 있으면 이어 말한다
+    X=(q.match(/([가-힣A-Za-z]{2,10}?)(을|를|이랑|랑|도|만)?\s+(다\s?|또\s?|방금\s?|막\s?|혼자\s?)?(먹|마)/)||[])[1]||"";
+    if(/^(오늘|어제|방금|아까|지금|아침|점심|저녁|많이|너무|혼자|친구|엄마|아빠|이제|드디어|배부르게|맛있게|급하게|학교에서|집에서|밖에서|같이|조금|나는|내가|그냥|다|또)$|(에서|에|으로|게|히|한테)$/.test(X)) X="";
+    const own=X?(index().bySubj.get(plain(X))||[]).filter(f=>f.col&&/맛|특징|재료|원산|종류|분류/.test(f.relation)):[]; if(own.length){ F=sayCell(own[rnd(own.length)]); trace.push(`그물망: ${X} → ${F}`); }
+  }
+  const g=pickGene(id), parts=[t.r[g.g[0]], t.i[g.g[1]], t.a[g.g[2]]].map((s,k)=>s==="{F}"?F:s.replace(/\{X\}\s?/,X?X+" ":k===0?"":"")).filter(Boolean);
+  if(id==="ate"&&!X) parts[0]=/마/.test(r.m)?"그랬구나.":"먹었구나.";
+  if(parts[0]==="오, 먹었어?") parts[0]="오, 먹었구나.";
+  trace.push(`연쇄 모자이크: [${id}] 공감 → 연결 → 되묻기 ${parts.length}조각`);
+  Object.assign(mem,{ state:id, mood:t.p, gene:g });
+  return { text:parts.join(" "), conf:.8, mood:t.p, subj:X||undefined, path:X?[X]:[], method:"mosaic" };
+}
+
+// ---------- 되묻기: 갈래가 여럿이면 좁혀서 묻고, 다음 말로 이어서 답한다 ----------
+const SLOT = /^(규칙|룰|만드는\s?법|하는\s?법|하는\s?방법|뜻|의미|가격|효과|효능|종류|순서|역사|유래|줄거리|결말|칼로리|수명|키|나이|인구|면적)(은|이|가|을|를|도)?\s?(좀\s?)?(알려줘|뭐야|어떻게\s?돼|어때|설명해줘|궁금해)?[?？.\s]*$/;
+function askBack(q, trace){
+  const m=q.trim().match(SLOT); if(!m || mem.subject || prevTurn()) return null;
+  trace.push("무엇에 대한 말인지 빠져 있어서 되물음"); pending={ type:"slot", tail:q.trim(), at:Date.now() };
+  return { text:`무엇의 ${m[1]}${josa(m[1],"이","가")} 궁금해? 이름만 말해 줘.`, method:"ask", conf:.9, plain:true };
+}
+async function onPending(q, trace){
+  const p=pending; pending=null; if(!p || Date.now()-p.at>6e5) return null; const s=q.trim().replace(/[.!~\s]+$/,"");
+  if(p.type==="slot" && s.length<=20 && !QUESTION.test(s) && !readState(s) && !/^(아니|됐|몰라|그냥|아무|취소)/.test(s)){ trace.push(`되물은 답을 이어 붙임: ${s} ${p.tail}`); return { q:`${s} ${p.tail}` }; }
+  if(p.type==="city"){ const c=cityOf(s)||(s.length<=8&&/^[가-힣]+$/.test(s)?await wikiPlace(s):null); if(c) return { r:await weather(c, p.q, trace) }; }
+  if(p.type==="pick"){ const n=(s.match(/^(\d)\s?(번|번째)?/)||[])[1], bare=plain(s.replace(/(말이야|말하는거야|이야|야|요|거|것|쪽|의|뜻)$/,"")), o=n?p.opts[n-1]:bare&&p.opts.find(o=>plain(o).includes(bare)&&bare!==plain(p.term)); if(o){ trace.push(`고른 뜻: ${o}`); return { r:await wikiSay(o, trace, o) }; } }
+  return null;
+}
+
+// ---------- 찾아보기: 한국어 위키백과 (글은 CC BY-SA, 출처를 함께 보여 준다) ----------
+const WIKI = "https://ko.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*&action=query&redirects=1&";
+const webMem = new Map();
+async function getJSON(url){
+  if(webMem.has(url)) return webMem.get(url);
+  const c=new AbortController(), t=setTimeout(()=>c.abort(),4000);
+  try{ const r=await fetch(url,{ signal:c.signal }); if(!r.ok) return null; const j=await r.json(); if(webMem.size>60) webMem.clear(); webMem.set(url,j); return j; }catch(e){ return null; }finally{ clearTimeout(t); }
+}
+const wikiURL = t => "https://ko.wikipedia.org/wiki/"+encodeURIComponent(t.replace(/ /g,"_"));
+function noParen(s){ let d=0,o=""; for(const c of s){ if(c==="("||c==="（") d++; else if(c===")"||c==="）"){ if(d) d--; } else if(!d) o+=c; } if(d){ o=s; for(let i=0;i<4;i++) o=o.replace(/[(（][^()（）]*[)）]/g,""); o=o.replace(/[(（][^가-힣]*/g,""); } /* 괄호 짝이 안 맞는 글 */ return o.replace(/\s+([,.])/g,"$1").replace(/,(?=[가-힣])/g,", ").replace(/\s{2,}/g," ").trim(); }
+const SOFT = [[/([가-힣])입니다$/,(w,a)=>a+josa(a,"이야","야")],[/있습니다$/,"있어"],[/했습니다$/,"했어"],[/합니다$/,"해"],[/됩니다$/,"돼"],[/아니다$/,"아니야"],[/않았다$/,"않았어"],[/않는다$/,"않아"],[/않다$/,"않아"],[/없다$/,"없어"],[/있다$/,"있어"],[/하였다$/,"했어"],[/되었다$/,"됐어"],[/([가-힣])이다$/,(w,a)=>a+josa(a,"이야","야")],[/([A-Za-z0-9%)」》])이다$/,"$1이야"],[/([것상태체류과목종]|단위|국가|나라|도시|영화|노래|배우|가수|학자|회사|기구|요리|무기|언어|기계|문자|식재료)다$/,(w,a)=>a+josa(a,"이야","야")],[/한다$/,"해"],[/된다$/,"돼"],[/하다$/,"해"],[/([가-힣])다$/,(w,a)=>(a.charCodeAt(0)-44032)%28===20?a+"어":w],[/온다$/,"와"],[/쓰인다$/,"쓰여"],[/불린다$/,"불려"],[/이룬다$/,"이뤄"],[/나타낸다$/,"나타내"],[/속한다$/,"속해"],[/받는다$/,"받아"],[/먹는다$/,"먹어"],[/보인다$/,"보여"],[/부른다$/,"불러"],[/가진다$/,"가져"],[/이른다$/,"일러"],[/따른다$/,"따라"],[/산다$/,"살아"],[/다룬다$/,"다뤄"],[/가리킨다$/,"가리켜"],[/일으킨다$/,"일으켜"],[/생긴다$/,"생겨"],[/여겨진다$/,"여겨져"],[/알려진다$/,"알려져"],[/나눈다$/,"나눠"],[/나뉜다$/,"나뉘어"],[/만든다$/,"만들어"],[/지닌다$/,"지녀"],[/이어진다$/,"이어져"]];
+function soft(s){ // 백과사전 말투를 벡터 말투로
+  const b=s.replace(/\.$/,""); for(const [a,c] of SOFT) if(a.test(b)){ const x=b.replace(a,c); if(x!==b) return x+"."; }
+  const n=b.match(/[가-힣]$/)&&!/다$/.test(b)?b+josa(b,"이야","야")+".":null; return n&&b.length<40?n:s;
+}
+function sentences(t){ return t.split("\n").filter(l=>l.trim()&&!/^==/.test(l)).map(noParen).join(" ").match(/[^.!?]+(?:\.(?=\d)[^.!?]*)*[.!?]+/g)?.map(x=>x.trim()).filter(x=>x.length>6&&!/×\s?10\d|\{\\/.test(x))||[]; }
+const TELL = /^(?:(?:그럼|그러면|근데|혹시|아|야)\s+)?(.{1,24}?)\s?(?:(?:이|가|은|는|란|이란|이라는\s?(?:게|건)|라는\s?(?:게|건)|이라는게|라는게)\s?|\s|(?=뭐|누구))(?:대체\s?|도대체\s?|정확히\s?|대충\s?)*(?:뭐야|뭔가요|뭐더라|뭔\s?말이야|무슨\s?말이야|뭔지|뭔지\s?좀|누구신가요|누구인가요|누구더라|뭔데|뭐지|뭐임|뭐예요|뭐에요|뭔지\s?알려줘|누구야|누군데|누구지|누구임|누구예요|무엇|무엇이야|무슨\s?뜻이야|뜻이\s?뭐야|뜻\s?뭐야|뜻\s?알려줘|뜻|에\s?대해\s?(?:서\s?)?(?:알려줘|설명해줘|말해줘)|대해\s?(?:알려줘|설명해줘)|알려줘|설명해줘|설명해\s?줘)[?？!.~ㅋㅎㅠ\s]*(?:쉽게|간단히|간단하게|짧게|동물|\S{1,4}야)?[?？!.~ㅋㅎㅠ\s]*$/;
+const NOTWEB = /^(내|너|니|네|나|저|제|우리|얘|걔|쟤|그|이|저|아까|방금|어제|오늘|내일|지금|여기|거기|저기|다음|아무|정답|답|이름|이거|그거|저거|이건|그건|요즘|결말|제목|문제|숙제|뭐|왜)(\s|$|거|것|건|게)|영어로|일본어로|중국어로|한국어로|한자로|추천|아까|방금|(제일|가장|젤)\s|줄로|만드는|하는|이랑|차이|결말|줄거리|^벡터/;
+function webTerm(q){ const m=q.trim().match(TELL); if(!m) return ""; const t=m[1].trim().replace(/^(혹시|그럼)\s/,"").replace(/(이|가|은|는|란|이란|에)$/,x=>m[1].trim().length>2?"":x); if(!t||NOTWEB.test(m[1])||NOTWEB.test(t)) return ""; const x=t.match(/(?:에서|에\s\S+는|\s때)\s(\S{2,})$/); return x?x[1]:t; }
+async function wikiPages(titles, full){
+  const j=await getJSON(WIKI+`prop=extracts|pageprops&ppprop=disambiguation&explaintext=1&exlimit=${full?1:20}${full?"":"&exintro=1"}&titles=`+encodeURIComponent(titles.join("|"))); if(!j||!j.query) return null;
+  const to={}; for(const l of [...(j.query.normalized||[]),...(j.query.redirects||[])]) to[l.from]=l.to;
+  const get=t=>{ let x=t; for(let i=0;i<3&&to[x];i++) x=to[x]; return (j.query.pages||[]).find(p=>p.title===x&&!p.missing); };
+  return titles.map(get);
+}
+async function wikiSay(title, trace, term){
+  const pg=(await wikiPages([title])||[])[0]; if(!pg) return null;
+  if(pg.pageprops&&"disambiguation" in pg.pageprops){ // 뜻이 여러 개: 되묻는다
+    const j=await getJSON(WIKI+"prop=links&plnamespace=0&pllimit=100&titles="+encodeURIComponent(pg.title)), l=(j?.query?.pages?.[0]?.links||[]).map(x=>x.title);
+    const base=pg.title.replace(/\s\(.*/,""), o=l.filter(x=>x.startsWith(base+" (")&&!/동음이의/.test(x)).slice(0,4); if(o.length<2) return null;
+    trace.push(`"${base}"의 뜻이 ${o.length}개 넘게 있어서 되물음`); pending={ type:"pick", term:base, opts:o, at:Date.now() };
+    return { text:`${base}${josa(base,"은","는")} 뜻이 여러 개야. 어떤 게 궁금해?\n`+o.map((x,i)=>`${i+1}. ${x}`).join("\n"), method:"ask", conf:.9, plain:true };
+  }
+  const s=sentences(pg.extract||""); if(!s.length||s[0].length>260||/[:+*]/.test(s[0])) return null;
+  const out=[s[0]]; if(s[1]&&(s[0]+s[1]).length<190) out.push(s[1]);
+  trace.push(`위키백과에서 「${pg.title}」 글을 찾아 앞부분을 읽음`);
+  return { text:out.map(soft).join(" "), method:"web", conf:.9, src:{ title:pg.title, url:wikiURL(pg.title) }, subj:term||pg.title, path:conceptsIn(pg.title) };
+}
+async function tryWeb(q, trace){
+  const t=webTerm(q); if(!t) return null; trace.push(`찾아볼 말: ${t}`);
+  const r=await wikiSay(t, trace, t); if(r) return r;
+  const x=t.replace(/\s?(열사|장군|선생님?|대통령|의사|박사|여왕|대왕|왕|님|선수|작가|감독)$/,""); return x!==t&&x.length>1?wikiSay(x, trace, x):null;
+}
+async function findRef(q, trace){ // 제미나이에게 물을 때 함께 볼 글: 질문 속 이름과 제목이 똑같은 글만
+  if(!QUESTION.test(q) || NOTWEB.test(q)) return null;
+  const w=String(q).replace(/[^가-힣A-Za-z0-9\s]/g," ").split(/\s+/).filter(Boolean), c=new Set();
+  const bare=x=>x.replace(/(에서는|에서|으로|에는|에게|이랑|까지|부터|이나|은|는|이|가|을|를|의|에|도|랑|와|과|로)$/,"");
+  for(let i=0;i<w.length;i++){ if(w[i+1]) c.add(w[i]+" "+bare(w[i+1])); c.add(w[i]); c.add(bare(w[i])); }
+  const l=[...c].filter(x=>x.length>=2&&!DROP.test(x)&&!/^(언제|어디|누구|얼마|무슨|어떤|제일|가장|이유|방법|사람|나라|우리|세계|진짜|정말|사용|시간|정도|처음|요즘|보통|하루|이름|크기|가격|종류|영어|만든|나온|하는)$/.test(x)).sort((a,b)=>b.length-a.length).slice(0,10); if(!l.length) return null;
+  const pg=(await wikiPages(l)||[]).find(p=>p&&!(p.pageprops&&"disambiguation" in p.pageprops)&&(p.extract||"").length>60); if(!pg) return null;
+  const all=((await wikiPages([pg.title],true))||[])[0], s=sentences(all?.extract||pg.extract), k=[...units(q)].filter(u=>u.length>1&&plain(u)!==plain(pg.title));
+  const top=s.map((x,i)=>({ x,i,n:k.filter(u=>x.includes(u)).length+(/왜|이유|까닭/.test(q)&&/때문|이유|까닭|위하여|위해/.test(x)?.5:0)+(/언제|몇\s?년/.test(q)&&/\d+년/.test(x)?.5:0)+(/몇|얼마/.test(q)&&/\d/.test(x)?.3:0) })).filter(o=>o.i>1&&o.n>=1).sort((a,b)=>b.n-a.n||a.i-b.i).slice(0,5), best=[...new Set([...top.map(o=>o.i),...top.slice(0,2).map(o=>o.i+1)])].sort((a,b)=>a-b).map(i=>s[i]).filter(Boolean), one=top.slice().sort((a,b)=>b.n-a.n)[0];
+  trace.push(`위키백과 「${pg.title}」 글에서 관련 있는 문장 ${best.length+Math.min(2,s.length)}개를 골라 함께 봄`);
+  return { title:pg.title, text:[...s.slice(0,2),...best].join(" ").slice(0,1500), url:wikiURL(pg.title), best:one&&one.n>=2?one.x:"" };
+}
+
+// ---------- 날씨: Open-Meteo (무료, 열쇠 없음) ----------
+const CITY = { 서울:[37.57,126.98],부산:[35.18,129.08],대구:[35.87,128.6],인천:[37.46,126.71],광주:[35.16,126.85],대전:[36.35,127.38],울산:[35.54,129.31],세종:[36.48,127.29],수원:[37.26,127.03],성남:[37.42,127.13],용인:[37.24,127.18],고양:[37.66,126.83],일산:[37.66,126.77],분당:[37.38,127.12],안양:[37.39,126.95],부천:[37.5,126.77],의정부:[37.74,127.03],평택:[36.99,127.11],화성:[37.2,126.83],천안:[36.82,127.11],아산:[36.79,127],배방:[36.77,127.05],청주:[36.64,127.49],충주:[36.99,127.93],공주:[36.45,127.12],춘천:[37.88,127.73],강릉:[37.75,128.88],원주:[37.34,127.92],속초:[38.21,128.59],전주:[35.82,127.15],군산:[35.97,126.74],익산:[35.95,126.96],목포:[34.81,126.39],여수:[34.76,127.66],순천:[34.95,127.49],포항:[36.02,129.34],경주:[35.86,129.22],구미:[36.12,128.34],안동:[36.57,128.73],창원:[35.23,128.68],진주:[35.18,128.11],김해:[35.23,128.89],제주:[33.5,126.53],서귀포:[33.25,126.56],도쿄:[35.68,139.69],오사카:[34.69,135.5],뉴욕:[40.71,-74.01],런던:[51.51,-.13],파리:[48.86,2.35] };
+const cityOf = s => { const n=Object.keys(CITY).filter(c=>s.includes(c)&&!(c==="세종"&&/대왕/.test(s))).sort((a,b)=>b.length-a.length)[0]; return n?{ n, at:CITY[n] }:null; };
+async function wikiPlace(n){ const j=await getJSON(WIKI+"prop=coordinates&titles="+encodeURIComponent([n,n+"시",n+"군",n+"구"].join("|"))), p=(j?.query?.pages||[]).find(p=>p.coordinates&&!p.missing); return p?{ n:p.title, at:[p.coordinates[0].lat,p.coordinates[0].lon] }:null; }
+const SKY = c => c===0?"맑아":c<=2?"대체로 맑아":c===3?"흐려":c<=48?"안개가 껴":c<=57?"이슬비가 와":c<=67?"비가 와":c<=77?"눈이 와":c<=82?"소나기가 와":c<=86?"눈이 와":"천둥 번개가 쳐";
+const isWeather = q => { const s=q.trim(); if(/왜|뜻|영어|일본어|한자|어떻게\s?(생|만)|원리|이유|예보관|노래|영화|얘기|이야기/.test(s)||s.length>28) return false; return /날씨|기온|미세먼지\s?말고/.test(s)&&(QUESTION.test(s)||/날씨[?？.\s]*$|기온[?？.\s]*$|어때|알려|궁금/.test(s)) || /(오늘|내일|낼|모레|주말|이따|지금|밖|이번\s?주)\S*\s.*((비|눈)\s?(가|이)?\s?(와|옴|오나|오냐|올까|온대|오려나|와요|내려|오니)|추워|추움|더워|더움|춥|덥|우산|몇\s?도)/.test(s)&&(/[?？까냐나니]\s*$|온대|몇\s?도|우산|려나|온대/.test(s)); };
+async function weather(c, q, trace){
+  const day=/모레/.test(q)?2:/내일|낼\s/.test(q)?1:0, j=await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${c.at[0]}&longitude=${c.at[1]}&current=temperature_2m,apparent_temperature,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FSeoul&forecast_days=4`);
+  if(!j||!j.daily) return null; trace.push(`${c.n} 날씨를 Open-Meteo에서 찾음`); try{ localStorage.setItem("vector_city",JSON.stringify(c)); }catch(e){}
+  const d=j.daily, r=Math.round, p=d.precipitation_probability_max[day], hi=r(d.temperature_2m_max[day]), lo=r(d.temperature_2m_min[day]), code=d.weather_code[day], wet=code>=51, snow=code>=71&&code<=77||code===85||code===86;
+  let t=day? `${day===1?"내일":"모레"} ${c.n}${josa(c.n,"은","는")} ${SKY(code).replace(/아$/,"겠어").replace(/려$/,"리겠어").replace(/껴$/,"끼겠어").replace(/와$/,"오겠어").replace(/쳐$/,"치겠어")}` : `지금 ${c.n}${josa(c.n,"은","는")} ${SKY(j.current.weather_code)}. 기온은 ${r(j.current.temperature_2m)}도`+(Math.abs(j.current.apparent_temperature-j.current.temperature_2m)>=2?`인데 ${r(j.current.apparent_temperature)}도처럼 느껴져`:josa("도","이야","야"));
+  t+=`. ${day?"":"오늘 "}가장 높은 기온은 ${hi}도, 가장 낮은 기온은 ${lo}도고, 비나 눈이 올 확률은 ${p}%야.`;
+  t+= wet&&p>=50 ? snow?" 길이 미끄러울 수 있으니 조심해.":" 우산을 챙기는 게 좋겠어." : lo<=-5?" 따뜻하게 입어." : hi>=30?" 물을 자주 마셔." : "";
+  return { text:t, method:"web", conf:.9, src:{ title:"Open-Meteo", url:"https://open-meteo.com/", name:"Open-Meteo 날씨" }, weather:true, subj:c.n };
+}
+async function tryWeather(q, trace){
+  const again=mem.method==="weather"&&/^(그럼\s?)?(오늘|내일|모레)(은|는)?[?？\s]*$|^(그럼\s?)?([가-힣]{2,4})(은|는)[?？\s]*$/.test(q.trim());
+  if(!isWeather(q)&&!again) return null;
+  if(/글피|다음\s?주|이번\s?주|담주|주말|다음\s?달|새해|첫날|\d+일/.test(q)){ trace.push("사흘 뒤부터는 아직 못 알려 주는 날씨"); return { text:"날씨는 오늘, 내일, 모레까지만 알려 줄 수 있어.", method:"web", conf:.9, weather:true, plain:true }; }
+  let c=cityOf(q); if(!c){ const m=q.match(/([가-힣]{2,5})(은|는|에|의)?\s?(오늘|내일|모레|지금)?\s?날씨/); if(m&&!/^(오늘|내일|모레|지금|요즘|이번|밖에?|바깥|여기|우리|거기|현재)/.test(m[1])) c=await wikiPlace(m[1]); }
+  if(!c) try{ c=JSON.parse(localStorage.getItem("vector_city")||"null"); }catch(e){}
+  if(!c){ trace.push("지역을 몰라서 되물음"); pending={ type:"city", q, at:Date.now() }; return { text:"어느 지역 날씨가 궁금해? 도시 이름을 말해 줘.", method:"ask", conf:.9, plain:true }; }
+  return weather(c, q, trace);
+}
+
+function photoTalk(q, trace){ // 방금 본 사진을 두고 하는 말
+  const P=mem.photo; if(!P||!P.text||Date.now()-P.at>6e5||q.length>22||!/사진|이거\s?뭐|이게\s?뭐|뭐로\s?보/.test(q)||!/뭐|뭘|설명/.test(q)) return null;
+  trace.push("방금 본 사진을 기억에서 꺼냄"); return { text:P.text, method:"photo-talk", conf:.85 };
+}
+const ONLYBAD = /^(뭔\s?소리|뭔소리|뭐래|이상해|이상한데|헛소리|아닌데|그게\s?아니|노잼|됐어|됐고|관심\s?없|말\s?돌리)/;
+
 // ---------- 메인 ----------
 const CARE = "많이 힘들구나. 말해 줘서 고마워. 혼자 견디지 않아도 돼. 지금 믿을 수 있는 사람에게 옆에 있어 달라고 말해 줘. 자살예방 상담전화 109는 24시간 무료로 이야기를 들어 줘. 당장 위험하면 119에 전화해 줘.";
 // 채팅에서 줄이거나 소리 나는 대로 쓴 말을 보통 말로 바꾼다
@@ -1290,13 +1486,19 @@ async function answer(asked){
   const finish = (text, info) => finishAnswer(asked, text, { conf:.9, used:[], path:[], trace, solo:true, ...info });
   let r;
   if(/죽고\s?싶|죽어\s?버리고|자살|자해|살기\s?싫|살고\s?싶지\s?않|사라지고\s?싶|목숨을?\s?끊/.test(asked)){ trace.push("마음이 많이 힘든 말이라 정해 둔 답을 함"); return finish(CARE, { method:"care", conf:1, dontLog:true, plain:true }); }
+  if(mem.gene) reward(!ONLYBAD.test(asked.trim()), trace); // 앞에서 이어 말한 것에 대한 반응으로 조각이 진화한다
+  let said=asked; const web=x=>finish(x.text, { full:asked, ...x, solo:x.method!=="web", dontLog:true, weather:x.weather });
+  if(pending && (r=await onPending(asked, trace))){ if(r.q) said=r.q; else if(r.r) return web(r.r); }
   if(r=playOn(asked, trace)) return finish(r.text, r);
   if(r=tryCalc(asked, trace)) return finish(r, { method:"calc", conf:.98, num:true });
   if(r=tryDate(asked, trace)) return finish(r, { method:"calc", conf:.98 });
+  if(r=photoTalk(asked, trace)) return finish(r.text, { full:asked, ...r });
+  if(online() && (r=await tryWeather(said, trace))) return web(r);
+  if(r=askBack(said, trace)) return web(r);
   if(r=tryNext(asked, trace)) return finish(r.qa.answer, { method:"next", conf:r.score, used:["qa:"+r.qa.id], qid:r.qa.id, full:r.qa.question, path:conceptsIn(r.qa.question+" "+r.qa.answer) });
   if(r=restyle(asked, trace)) return finish(r, { method:"restyle", full:prevTurn().full, qid:prevTurn().qid, subj:prevTurn().subj });
   if(r=tryCreate(asked, trace)) return finish(r.text, { full:asked, ...r });
-  let q = saySame(asked);
+  let q = saySame(said);
   if(!/\d/.test(asked)) q = fixTypos(q, trace);
   q = resolveFollowUp(q, trace);
   trace.push(`질문 종류: ${classifyIntent(q)}`);
@@ -1310,20 +1512,24 @@ async function answer(asked){
   if((r=tryChain(q, trace, Math.max(1, model().hop+effort.hop))) && r.conf>=FLOOR) return go(r,"chain");
   if((r=tryAssemble(q, trace)) && r.conf>=FLOOR) return go(r,"assembled");
 
+  if((r=tryMosaic(asked, trace))) return finish(r.text, { full:asked, ...r });
   const unsure = "\n(정확하지 않을 수 있어.)", mid = m && m.score>.62;
   if(!online() || limitHit){
     if(mid) return finish(m.qa.answer+unsure, { method:"stored", conf:m.score, used:["qa:"+m.qa.id], dontLog:true });
     return finish(online()? "아직 모르는 거야. 1분 뒤에 다시 물어봐 줘." : "아직 서버와 연결되지 않아서 배운 것 안에서만 답할 수 있는데, 이건 모르는 질문이야.", { method:"none", conf:0, dontLog:true, plain:true });
   }
+  if((r=await tryWeb(q, trace))) return web(r);
+  const ref=await findRef(q, trace);
   trace.push("스스로 답할 만큼 자신이 없어서 제미나이에게 물음");
   try{
-    const d = await brain({ action:"ask", level:effort.id, question:asked, cands:m?m.near:[], history:history.slice(-4).map(h=>({ q:h.q, a:h.a })) });
+    const d = await brain({ action:"ask", level:effort.id, question:said, ref:ref?{ title:ref.title, text:ref.text }:undefined, cands:m?m.near:[], history:history.slice(-4).map(h=>({ q:h.q, a:h.a })) });
     if(d.error) throw new Error(d.message||d.error);
     trace.push(d.kept===false ? "다른 때 다시 쓸 말이 아니거나 개인정보, 오늘만 맞는 말이라 저장하지 않음" : d.same ? `이미 아는 질문이었음. 다른 말 ${d.learned.variants}개를 더 배움` : `제미나이가 답함. 다른 말 ${d.learned.variants}개, 사실 ${d.learned.facts}개를 배우고, 이어질 말 ${d.learned.next}개를 미리 내다봄`);
     sync();
-    return finish(d.answer, { method:"api", conf:1, path:conceptsIn(q+" "+d.answer), thought:d.thought, qaId:d.qaId, qid:d.qaId, full:q, subj:namesIn(q)[0]?.name, solo:false });
+    return finish(d.answer, { method:"api", conf:1, path:conceptsIn(q+" "+d.answer), thought:d.thought, qaId:d.qaId, qid:d.qaId, full:q, subj:namesIn(q)[0]?.name||(d.usedRef&&ref?ref.title:undefined), src:d.usedRef&&ref?ref:undefined, solo:false });
   }catch(e){
     if(mid) return finish(m.qa.answer+unsure, { method:"stored", conf:m.score, used:["qa:"+m.qa.id], dontLog:true });
+    if(ref && ref.best){ trace.push("제미나이가 답하지 못해서 찾은 글에서 가장 가까운 문장을 보여 줌"); return web({ text:"딱 맞는 답인지는 모르겠지만, 찾은 글에는 이렇게 나와 있어. "+soft(ref.best), method:"web", conf:.5, src:ref }); }
     return finish("아직 모르는 거야. 조금 있다가 다시 물어봐 줘.", { method:"error", conf:0, solo:false, dontLog:true, plain:true });
   }
 }
@@ -1334,6 +1540,7 @@ function conceptsIn(text){
 }
 async function finishAnswer(q, text, info){
   lastTrace = { q, text, ...info };
+  Object.assign(mem,{ subject:info.subj||(info.method==="mosaic"?mem.subject:""), method:info.weather?"weather":info.method }); if(info.method!=="mosaic") mem.gene=null;
   history.push({ q, a:text, full:info.full, qid:info.qid, subj:info.subj, col:info.col, num:info.num, plain:info.plain }); if(history.length>10) history.shift();
   if(!info.dontLog && !adminCode) addLog(info.solo?1:0); // 관리자의 시험은 세지 않는다
   if(info.solo && online() && !info.dontLog && !adminCode){
@@ -1366,7 +1573,7 @@ function photoFeatures(img){
 }
 function hamming(h1,h2){ let x = BigInt("0x"+h1) ^ BigInt("0x"+h2); let n=0; while(x){ n+=Number(x&1n); x>>=1n; } return n; }
 function colorDist(c1,c2){
-  const a=(c1||"").split(";"), b=(c2||"").split(";"); if(a.length!==b.length) return 99;
+  const a=(c1||"").split("#")[0].split(";"), b=(c2||"").split("#")[0].split(";"); if(a.length!==b.length) return 99;
   let s=0; for(let i=0;i<a.length;i++){ const p=a[i].split(","),q=b[i].split(","); for(let k=0;k<3;k++) s+=Math.abs((+p[k]||0)-(+q[k]||0)); }
   return s/a.length;
 }
@@ -1379,11 +1586,12 @@ async function handlePhotoUpload(file){
     const img = await loadImage(file);
     const f = photoFeatures(img);
     const trace = ["사진 지문(dHash 64비트)과 색 특징을 계산"];
+    const keep=t=>{ mem.photo={ text:t, at:Date.now() }; mem.gene=null; history.push({ q:"(사진)", a:t, full:"(사진)", plain:true }); if(history.length>10) history.shift(); };
     let best=null, bestD=99;
-    for(const p of KB.photos){ if(!p.hash) continue; const d=hamming(f.hash,p.hash); if(d<bestD){ bestD=d; best=p; } }
+    for(const p of KB.photos){ if(!p.hash||colorDist(f.colors,p.colors)>=4) continue; /* 색이 다른 사진이 먼저 걸리면 진짜 같은 사진을 놓친다 */ const d=hamming(f.hash,p.hash); if(d<bestD){ bestD=d; best=p; } }
     if(best && bestD<=10 && colorDist(f.colors,best.colors)<4){
       trace.push(`저장된 사진과 거의 같음 (다른 비트 ${bestD}개) — 혼자 답함`);
-      addMsg("ai", "이 사진, 본 적 있어. "+best.description);
+      addMsg("ai", "이 사진, 본 적 있어. "+best.description); keep(best.description);
       lastTrace = { q:"(사진)", text:best.description, method:"photo-stored", conf:0.9, used:[`photo:${best.id}`], path:(best.tags||"").split(",").slice(0,5), trace, solo:true };
       if(!adminCode) addLog(1);
     } else if(online() && !limitHit){
@@ -1391,7 +1599,7 @@ async function handlePhotoUpload(file){
       const d = await brain({ action:"photo", image:f.base64, hash:f.hash, colors:f.colors });
       if(my!==run){ sync(); return; }
       if(d.error) throw new Error(d.message||d.error);
-      addMsg("ai", d.description + (d.tags.length? "\n(배운 태그: "+d.tags.join(", ")+")" : ""));
+      addMsg("ai", d.description); keep(d.description);
       lastTrace = { q:"(사진)", text:d.description, method:"api", conf:1, used:[], path:d.tags.slice(0,5), trace, thought:d.thought, solo:false };
       if(!adminCode) addLog(0);
       sync();
@@ -1442,6 +1650,7 @@ function addMsg(who, text, imgUrl, extra, old){
       const parts=text.split(/(\s+)/), gap=Math.min(.035,.9/parts.length);
       parts.forEach((w,i)=>{ if(/^\s*$/.test(w)){ m.append(w); return; } const x=document.createElement("span"); x.textContent=w; x.style.animationDelay=(i*gap).toFixed(3)+"s"; m.appendChild(x); });
     }
+    if(extra && extra.src){ const p=document.createElement("a"); p.className="from"; p.href=extra.src.url; p.target="_blank"; p.rel="noopener"; p.textContent="출처: "+(extra.src.name||"위키백과 「"+extra.src.title+"」"); m.appendChild(p); }
     const row=document.createElement("div"); row.className="fb";
     const cp=fbtn("copy","copy","","복사하기");
     cp.onclick=async()=>{ try{ await navigator.clipboard.writeText(text); cp.innerHTML=ic("check"); setTimeout(()=>cp.innerHTML=ic("copy"),1500); }catch(e){ showBanner("복사하지 못했어요."); } };
@@ -1508,7 +1717,7 @@ function drawChats(){
 }
 $("find").oninput=drawChats;
 const busy = () => $("sendBtn").disabled;
-function clearChat(){ $("msgs").innerHTML=""; history=[]; target=null; game=null; lastNum=null; $("down").classList.remove("on"); }
+function clearChat(){ $("msgs").innerHTML=""; history=[]; target=null; game=null; lastNum=null; pending=null; mem={ subject:"", state:"", mood:0, photo:null, method:"", gene:null }; $("down").classList.remove("on"); }
 function newChat(){
   if(busy()) stop();
   chatId=null; clearChat(); document.body.classList.remove("started"); if(zero){ zero.calm=false; zero.liftTo=.34; }
@@ -1648,7 +1857,7 @@ function setAdmin(code){
   document.body.classList.toggle("admin", !!code);
   $("adminBar").classList.toggle("on", !!code);
   $("qin").placeholder = code ? "질문 또는 평가" : "무엇이든 물어보세요";
-  history = []; target = null; game = null;
+  history = []; target = null; game = null; pending = null; mem = { subject:"", state:"", mood:0, photo:null, method:"", gene:null };
   if(code) sync(); else if($("anView").classList.contains("on")) switchTab("chat"); // 분석은 관리자만 본다
   drawTitle();
 }
@@ -1726,9 +1935,9 @@ async function send(){
     if(gone()) return;
     const r = await answer(q); if(gone()) return;
     showTyping(false);
-    const usable = !["error","none","care","game"].includes(r.method);
+    const usable = !["error","none","care","game","ask","web"].includes(r.method);
     target = usable ? { question:q, answer:r.text, used: r.qaId ? ["qa:"+r.qaId] : (lastTrace&&lastTrace.used)||[] } : null;
-    addMsg("ai", r.text, null, { wrongable:usable, soloId:r.soloId, qid:r.qid, target });
+    addMsg("ai", r.text, null, { src:r.src, wrongable:usable, soloId:r.soloId, qid:r.qid, target });
   }catch(e){ if(gone()) return; console.error(e); showTyping(false); addMsg("ai", adminCode ? "이번 평가는 반영하지 못했어. 다시 말해 줘." : "앗, 뭔가 잘못됐어. 다시 물어봐 줘."); }
   endRun();
 }
@@ -1784,9 +1993,9 @@ function refreshAnalysis(){
   const ratio = all? Math.round(100*solo/all) : 0;
   $("cSolo").textContent = ratio+"%";
   if(lastTrace){
-    const methodName = { stored:"배운 답", next:"미리 내다본 답", talk:"배운 대화", reason:"표로 추론", create:"새로 지음", game:"놀이", restyle:"방금 답 고쳐 말하기", care:"정해 둔 답", template:"빈칸 틀", assembled:"조각 조립", self:"내 소개", chain:"사실 잇기", calc:"직접 계산", api:"제미나이에게 물어봄", "photo-stored":"기억한 사진", none:"답 못 찾음", error:"연결 실패" }[lastTrace.method]||lastTrace.method;
+    const methodName = { stored:"배운 답", next:"미리 내다본 답", talk:"배운 대화", reason:"표로 추론", create:"새로 지음", game:"놀이", restyle:"방금 답 고쳐 말하기", care:"정해 둔 답", template:"빈칸 틀", assembled:"조각 조립", self:"내 소개", chain:"사실 잇기", calc:"직접 계산", api:"제미나이에게 물어봄", mosaic:"연쇄 모자이크", web:"찾아서 답함", ask:"되묻기", "photo-talk":"본 사진 떠올리기", "photo-stored":"기억한 사진", none:"답 못 찾음", error:"연결 실패" }[lastTrace.method]||lastTrace.method;
     $("lastBox").innerHTML =
-      `<span class="pill ${lastTrace.solo?"solo":"api"}">${lastTrace.solo?"혼자 답함":"제미나이에게 물어봄"}</span>`+
+      `<span class="pill ${lastTrace.solo?"solo":"api"}">${lastTrace.solo?"혼자 답함":lastTrace.method==="web"?"찾아서 답함 (비율에는 안 넣음)":"제미나이에게 물어봄"}</span>`+
       `<span class="pill">${methodName}</span>`+
       (lastTrace.solo? `<span class="pill">자신감 ${Math.round(lastTrace.conf*100)}%</span>`:"")+
       `<div style="margin-top:6px;color:var(--dim)">질문: ${esc(lastTrace.q)}</div>`;
