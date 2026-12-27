@@ -1468,6 +1468,28 @@ function photoTalk(q, trace){ // 방금 본 사진을 두고 하는 말
 }
 const ONLYBAD = /^(뭔\s?소리|뭔소리|뭐래|이상해|이상한데|헛소리|아닌데|그게\s?아니|노잼|됐어|됐고|관심\s?없|말\s?돌리)/;
 
+// ---------- 암호 같은 글자 막기, 영어 자판으로 친 한글 알아듣기 ----------
+// 서버(index.ts)와 같은 규칙. 배운 것은 누구나 볼 수 있어서 암호처럼 보이는 글자는 질문으로 다루지 않는다
+const secretish = s => { s=String(s).trim(); return s.length>=8 && s.length<=64 && !/\s/.test(s) && !/^https?:|\.(com|net|org|kr|io)\b/i.test(s) && /\p{L}/u.test(s) && (/[@#$%&]/.test(s) || /\d/.test(s)&&/[!~_*]/.test(s) || /^[!-~]{10,}$/.test(s)&&/\d/.test(s)&&!/[=+^()]/.test(s)); };
+const KEY1={r:0,R:1,s:2,e:3,E:4,f:5,a:6,q:7,Q:8,t:9,T:10,d:11,w:12,W:13,c:14,z:15,x:16,v:17,g:18};
+const KEY2={k:0,o:1,i:2,O:3,j:4,p:5,u:6,P:7,h:8,hk:9,ho:10,hl:11,y:12,n:13,nj:14,np:15,nl:16,b:17,m:18,ml:19,l:20};
+const KEY3={r:1,R:2,rt:3,s:4,sw:5,sg:6,e:7,f:8,fr:9,fa:10,fq:11,ft:12,fx:13,fv:14,fg:15,a:16,q:17,qt:18,t:19,T:20,d:21,w:22,c:23,z:24,x:25,v:26,g:27};
+// 한글로 바꿔도 글자가 되는 흔한 영어 낱말
+const ENGLISH = new Set("with they their when also than world work them city such then video ebay right check special sign today american down total digital form title visit author social field girls always given society specific works cheap rock auto videos risk town girl entry turn wish shown england flash foreign focus forms christian anti authority fish virtual theory visual worth clean russian chris firm goal chair doctor fuel quantity theme rich goals element virus sitemap sorry russia signal eight disk queen diego duty signs forgot alaska speak query rural spam fight spent cycle dual sleep chairman amendment turkey cisco specials disney alabama spend americans victoria sydney shape firms euro wheel angel width sharp citizens coach circle ancient specialty checks formal dish chosen clark downtown audit alan sufficient visitor forth risks wheels specify dutch vietnam antique ryan tight siemens susan tutorial entity tutorials turns giant alarm angle dial apache andy victory fifth citizen dirty sick throw tissue shadow spray diary shock rush rico dicke survival thermal vital charity foto rick angels thai sight clay towns worry signals gospel corp soap rocks titans corps clerk sigma xhtml coal goto durham shelf fotos corn cosmetic charm thesis thru totals civic authentic sixth surgical autos dozen anxiety spatial queensland victor antivirus glen angry vocal toxic span chapel christians sheep foam absent coral victorian chaos anchor socks theorem ruth flame sudan ciao chem elvis duck audi fifty syria snap shanghai speaks fork ghana amend snake custody forty queue snapshot worn clarity andale wifi diane disco endif guam eugene chorus digit clarke vocals queens shake diana clan shame flesh witch chen chan antigua euros surname disks alto girlfriend cheque flavor curtis charms thrown angela dock dozens viral sperm whale shark abraham focal worm chevy guru survivor sherman cork sleeps circus auditor dividend turtle fuzzy smtp virtue cursor".split(" "));
+function engToKo(src){ // "dkssud" -> "안녕". 하나라도 글자가 안 되면 영어로 보고 그대로 둔다
+  if(!/^[A-Za-z\s?!.,~]+$/.test(src)) return ""; let n=0; const out=[];
+  for(let w of src.trim().split(/\s+/)){
+    const tail=w.match(/[?!.,~]*$/)[0]; w=w.slice(0,w.length-tail.length); if(ENGLISH.has(w.toLowerCase())) return "";
+    if(/^[A-Z][^A-Z]*$/.test(w)&&!/^[QWERT]/.test(w)) w=w[0].toLowerCase()+w.slice(1); w=w.replace(/[^QWERTOP]/g,c=>c.toLowerCase());
+    let s="", i=0; const lol=w.match(/(z{2,}|g{2,}|b{2,}|n{2,})$/); if(lol) w=w.slice(0,-lol[0].length);
+    while(i<w.length){ const a=KEY1[w[i]]; if(a===undefined) return ""; i++; const v=KEY2[w.slice(i,i+2)]!==undefined&&w.length>=i+2?w.slice(i,i+2):w[i]; if(KEY2[v]===undefined) return ""; i+=v.length;
+      let t=""; for(const k of [2,1]){ const c=w.slice(i,i+k); if(c.length===k&&KEY3[c]!==undefined&&KEY2[w[i+k]]===undefined){ t=c; break; } }
+      i+=t.length; s+=String.fromCharCode(0xAC00+(a*21+KEY2[v])*28+(t?KEY3[t]:0)); n++; }
+    out.push(s+(lol?({z:"ㅋ",g:"ㅎ",b:"ㅠ",n:"ㅜ"})[lol[0][0]].repeat(lol[0].length):"")+tail);
+  }
+  return n>=2?out.join(" "):"";
+}
+
 // ---------- 메인 ----------
 const CARE = "많이 힘들구나. 말해 줘서 고마워. 혼자 견디지 않아도 돼. 지금 믿을 수 있는 사람에게 옆에 있어 달라고 말해 줘. 자살예방 상담전화 109는 24시간 무료로 이야기를 들어 줘. 당장 위험하면 119에 전화해 줘.";
 // 채팅에서 줄이거나 소리 나는 대로 쓴 말을 보통 말로 바꾼다
@@ -1484,7 +1506,7 @@ function saySame(s){
 async function answer(asked){
   const trace = [`추론 정도: ${effort.name}`];
   const finish = (text, info) => finishAnswer(asked, text, { conf:.9, used:[], path:[], trace, solo:true, ...info });
-  let r;
+  let r; const ko=engToKo(asked); if(ko){ trace.push(`영어 자판으로 친 말을 한글로 바꿈: ${ko}`); asked=ko; }
   if(/죽고\s?싶|죽어\s?버리고|자살|자해|살기\s?싫|살고\s?싶지\s?않|사라지고\s?싶|목숨을?\s?끊/.test(asked)){ trace.push("마음이 많이 힘든 말이라 정해 둔 답을 함"); return finish(CARE, { method:"care", conf:1, dontLog:true, plain:true }); }
   if(mem.gene) reward(!ONLYBAD.test(asked.trim()), trace); // 앞에서 이어 말한 것에 대한 반응으로 조각이 진화한다
   let said=asked; const web=x=>finish(x.text, { full:asked, ...x, solo:x.method!=="web", dontLog:true, weather:x.weather });
@@ -1916,8 +1938,8 @@ async function send(){
   if(q===adminCode){ $("qin").value=""; fit(); addMsg("sys","이미 관리자 모드예요."); return; }
   const my = ++run, gone = () => my!==run;
   $("qin").value=""; fit(); $("sendBtn").disabled=true; begin();
-  const looksLikeCode = !adminCode && /^[A-Za-z0-9_-]{6,40}$/.test(q);
-  if(!looksLikeCode) addMsg("me", q);
+  const secret = secretish(q), looksLikeCode = !adminCode && (secret || /^[!-~]{4,64}$/.test(q)); // 기호가 든 암호도 먼저 로그인부터 해 본다
+  if(!looksLikeCode) addMsg("me", secret ? "(가린 글자)" : q);
   showTyping(true);
   try{
     // 페이지를 막 열었으면 배운 것을 다 받을 때까지 잠깐 기다린다
@@ -1927,10 +1949,11 @@ async function send(){
       let ok; try{ ok = await tryLogin(q); }catch(e){ if(gone()) return; showTyping(false); addMsg("ai","지금은 확인하지 못했어. 잠시 뒤에 다시 하거나, 궁금한 거라면 문장으로 물어봐 줘."); return endRun(); }
       if(gone()) return;
       showTyping(false);
-      addMsg("me", ok ? "관리자 암호" : q);
+      addMsg("me", ok ? "관리자 암호" : secret ? "(가린 글자)" : q);
       if(ok){ addMsg("ai","관리자구나. 이제 분석을 볼 수 있어. 질문하고 내 답을 평가해 줘. \"잘했어\"라고 하면 확실히 기억하고, \"잘못됐어, 네 이름은 vector야\"처럼 말하면 다시 배울게."); return endRun(); }
       showTyping(true);
     }
+    if(secret){ showTyping(false); addMsg("ai","암호처럼 보이는 글자라 질문으로 보내지 않았고, 저장도 안 했어. 관리자 암호라면 틀린 곳이 없는지 봐 줘. 궁금한 거라면 띄어쓰기를 넣어서 물어봐 줘."); return endRun(); }
     if(adminCode && !/[?？]$/.test(q) && await judge({ text:q, target })){ if(!gone()) endRun(); return; }
     if(gone()) return;
     const r = await answer(q); if(gone()) return;
