@@ -551,6 +551,7 @@ let history = [];
 // ---------- 모델 단계: 기준을 모두 넘으면 자동으로 다음 단계가 된다 ----------
 const MODELS = [
   { v:"1.0", hop:2, ease:0, color:["#5cf2db","#388cff","#8c4dff","#ff73bf"] },
+  { v:"1.1", hop:2, ease:.015, color:["#7dd3fc","#38bdf8","#2dd4bf","#34d399"], need:{ qa:80, sure:20, asked:60, solo:30 } },
   { v:"1.5", hop:3, ease:.03, color:["#c9a2ff","#8a4bff","#ff4fb0","#7fd4ff"], need:{ qa:150, sure:40, asked:100, solo:45 } },
   { v:"2.0", hop:4, ease:.06, color:["#ffe08a","#ff8a3d","#ff3d6e","#b98cff"], need:{ qa:500, sure:150, asked:300, solo:65 } }
 ];
@@ -567,7 +568,8 @@ const PICKS = [
   { id:"zero-2.0", v:"2.0", name:"Zero 2.0", say:"연결 깊이 4 · 더 깊게 이어요.", hop:4, ease:.06, key:"vector_model_mem_2_0", color:["#ffe08a","#ff8a3d","#ff3d6e","#b98cff"] }
 ];
 function pickOf(v){ return PICKS.find(p=>p.v===v) || PICKS[0]; }
-function manualPick(){ try{ return PICKS.find(p=>p.id===localStorage.getItem("vector_model_pick")) || null; }catch(e){ return null; } }
+const opened = p => PICKS.indexOf(p)<=level; // 성장 기준을 넘은 모델만 고를 수 있다
+function manualPick(){ try{ return PICKS.find(p=>p.id===localStorage.getItem("vector_model_pick") && opened(p)) || null; }catch(e){ return null; } }
 let modelPick = manualPick() || PICKS[0];
 function model(){ const b=MODELS[level], p=modelPick; return { ...b, ...p, need:b.need }; } // 고른 모델이 성장 단계의 색·hop 위에 얹힌다
 // ---------- 모델별 로컬 학습: 기기(localStorage)에 모델마다 따로 쌓이고 서버 공통 지식 위에 얹힌다 ----------
@@ -582,13 +584,14 @@ function loadLearn(p=modelPick){
   return o;
 }
 function saveLearn(o, p=modelPick){ o.at=Date.now(); try{ localStorage.setItem(p.key, JSON.stringify(o)); }catch(e){} }
-function learnedCount(p){ const o=loadLearn(p); return o.taught.length+Object.keys(o.over).length; }
-function viewKB(base){ // 서버 공통 지식 위에 고른 모델의 로컬 학습(추가한 답·고친 답·확실한 답 표시)을 얹는다
-  const o=loadLearn(), keys=Object.keys(o.over);
-  if(!o.taught.length && !keys.length) return base;
-  const qa=base.qa.map(q=>o.over[q.id]?{ ...q, ...o.over[q.id] }:q);
-  for(const l of o.taught) qa.push({ ...l });
-  return { ...base, qa };
+function viewKB(base){ // 예전에 이 기기에만 저장한 학습을 서버 공통 지식 위에 얹는다
+  const all=PICKS.map(p=>loadLearn(p)), over=Object.assign({},...all.map(o=>o.over)), taught=all.flatMap((o,i)=>o.taught.map(q=>({ ...q, id:i+":"+q.id })));
+  if(!taught.length && !Object.keys(over).length) return base;
+  return { ...base, qa:base.qa.map(q=>over[q.id]?{ ...q, ...over[q.id] }:q).concat(taught) };
+}
+function dropLocal(id){ // 서버에서 다시 배운 답은 이 기기의 예전 표시를 지운다
+  let hit=false; for(const p of PICKS){ const o=loadLearn(p), n=o.taught.length; o.taught=o.taught.filter(q=>PICKS.indexOf(p)+":"+q.id!==String(id)); const had=o.taught.length<n||!!o.over[id]; delete o.over[id]; if(had){ saveLearn(o,p); hit=true; } }
+  if(hit) applyLocal(); return hit;
 }
 function applyLocal(){
   KB=viewKB(BASE); KBV++;
@@ -596,7 +599,7 @@ function applyLocal(){
   if($("models").classList.contains("on")) drawModels();
 }
 function setModelPick(id){
-  const next=PICKS.find(p=>p.id===id); if(!next) return;
+  const next=PICKS.find(p=>p.id===id); if(!next || !opened(next)) return;
   const same=next.id===modelPick.id;
   modelPick=next; try{ localStorage.setItem("vector_model_pick", modelPick.id); }catch(e){}
   if(same){ if($("models").classList.contains("on")) drawModels(); return; }
@@ -605,9 +608,9 @@ function setModelPick(id){
 }
 function checkLevel(){ // 한 번 오른 단계는 기준의 80% 아래로 떨어질 때만 내려간다
   if(!serverDays) return;
-  const g = growth(), had = Number(localStorage.getItem("vector_level")||0); let n=0;
+  const g = growth(), had = Number(localStorage.getItem("vector_level2")||0); let n=0;
   for(let i=1;i<MODELS.length;i++){ const k = i<=had ? .8 : 1; if(Object.entries(MODELS[i].need).every(([x,v])=>g[x]>=v*k)) n=i; else break; }
-  const up = n>had; level=n; localStorage.setItem("vector_level", String(n));
+  const up = n>had; level=n; localStorage.setItem("vector_level2", String(n));
   if(typeof onLevel==="function") onLevel(up);
 }
 // 평가가 쌓이면 저장된 답을 쓰는 기준을 스스로 옮긴다: 틀리면 까다롭게, 맞으면 조금씩 너그럽게
@@ -799,7 +802,7 @@ function sid(w){ // 낱말의 번호. 없으면 끝을 줄여 가며 찾는다
 function near(a,b){ const i=sid(a), j=sid(b); if(i<0||j<0) return 0; if(i===j) return 1; let s=0; for(let k=0;k<DIM;k++) s+=SV[i*DIM+k]*SV[j*DIM+k]; return s/(SL[i]*SL[j]); }
 const rare = w => { const i=sid(w); return i<0 ? 1.25 : .35+.65*Math.min(1,Math.log(1+i)/9.5); }; // 흔한 말일수록 가볍게
 // 낱말 묶음(바꿔 써도 되는 말). 서버에서 배운 것과 처음부터 아는 것을 합친다
-const LEX0 = ["가장|제일|젤","이유|까닭|원인","방법|하는법|법","뜻|의미|뜻풀이","만든|발명한|창제한","쓴|지은|썼|쓰신|작가|지은이|저자|글쓴이","나라|국가","크기|사이즈","면적|넓이","값|가격","엄마|어머니","아빠|아버지","핸드폰|휴대폰|스마트폰|폰","컴퓨터|컴","계란|달걀","빨리|얼른","물고기|어류","새|조류","곤충|벌레","파란|파랗|파래|푸른","빨간|빨갛|빨개|붉은","만드는|끓이는"];
+const LEX0 = ["세계|세상","가장|제일|젤","이유|까닭|원인","방법|하는법|법","뜻|의미|뜻풀이","만든|발명한|창제한","쓴|지은|썼|쓰신|작가|지은이|저자|글쓴이","나라|국가","크기|사이즈","면적|넓이","값|가격","엄마|어머니","아빠|아버지","핸드폰|휴대폰|스마트폰|폰","컴퓨터|컴","계란|달걀","빨리|얼른","물고기|어류","새|조류","곤충|벌레","파란|파랗|파래|푸른","빨간|빨갛|빨개|붉은","만드는|끓이는"];
 let SYN = new Map();
 const ASKS = [["왜",/왜|이유|까닭|어째서|때문/],["언제",/언제|몇\s?년|몇\s?월|며칠|날짜|시기|연도/],["누구",/누구|누가|사람은|사람이\s?(뭐|누)|작가|지은이|저자/],["어떻게",/어떻게|어떡|어케|방법|(하|만드|끓이|외우|찾|쓰|참|줄이|삶|고르|키우|푸|지우|바꾸)는\s?법/],["얼마",/얼마|몇|개수|수는/],["어디",/어디|어느\s?(나라|곳|도시)|위치|장소/]];
 const askOf = s => ASKS.filter(([,r])=>r.test(s)).map(x=>x[0]);
@@ -1271,6 +1274,17 @@ function restyle(q, trace){
 
 // ---------- 메인 ----------
 const CARE = "많이 힘들구나. 말해 줘서 고마워. 혼자 견디지 않아도 돼. 지금 믿을 수 있는 사람에게 옆에 있어 달라고 말해 줘. 자살예방 상담전화 109는 24시간 무료로 이야기를 들어 줘. 당장 위험하면 119에 전화해 줘.";
+// 채팅에서 줄이거나 소리 나는 대로 쓴 말을 보통 말로 바꾼다
+const UNIT_SAY = { km:"킬로미터", cm:"센티미터", mm:"밀리미터", kg:"킬로그램", m:"미터", g:"그램" };
+function saySame(s){
+  return s.replace(/(^|\s)외(?=\s)/g,"$1왜").replace(/얌(?=[?!.~\s]*$)/,"야").replace(/몇\s?일(?=\s|이|인|간|\?|$)/,"며칠")
+    .replace(/(^|\s)젤(?=\s)/g,"$1제일")
+    .replace(/(머|모|뭐|뭔)(임|야|여|에여|에요|예여|예요|냐|게|더라|였더라|였지|지|죠)(?=[?!.~ㅋㅎㅠ\s]*$)/,"뭐야")
+    .replace(/(어디(임|에여|예여|에요|예요|더라|였더라|였지|게|죠|냐)|어딨(어|냐|음|지|어요)|어딘지(\s?(알려줘|알아|아냐))?|어디\s?있(어|냐|지|음))(?=[?!.~ㅋㅎㅠ\s]*$)/,"어디야")
+    .replace(/몇(임|이야|이지|이냐|이더라|이였지|이었지)(?=[?!.~ㅋㅎㅠ\s]*$)/,"얼마야")
+    .replace(/(\d|몇)\s?(km|cm|mm|kg|m|g)(?![a-z])/gi,(_,n,u)=>n+(n==="몇"?" ":"")+UNIT_SAY[u.toLowerCase()])
+    .replace(/([가-힣]{2,})임(?=\s*\?+\s*$)/,(w,x)=>/(게|모|책|타|프레|신|담|부|위|사)임$/.test(w)?w:x+"야");
+}
 async function answer(asked){
   const trace = [`추론 정도: ${effort.name}`];
   const finish = (text, info) => finishAnswer(asked, text, { conf:.9, used:[], path:[], trace, solo:true, ...info });
@@ -1282,7 +1296,7 @@ async function answer(asked){
   if(r=tryNext(asked, trace)) return finish(r.qa.answer, { method:"next", conf:r.score, used:["qa:"+r.qa.id], qid:r.qa.id, full:r.qa.question, path:conceptsIn(r.qa.question+" "+r.qa.answer) });
   if(r=restyle(asked, trace)) return finish(r, { method:"restyle", full:prevTurn().full, qid:prevTurn().qid, subj:prevTurn().subj });
   if(r=tryCreate(asked, trace)) return finish(r.text, { full:asked, ...r });
-  let q = asked.replace(/(^|\s)외(?=\s)/g,"$1왜").replace(/얌(?=[?!.~\s]*$)/,"야").replace(/몇\s?일(?=\s|이|인|간|\?|$)/,"며칠");
+  let q = saySame(asked);
   if(!/\d/.test(asked)) q = fixTypos(q, trace);
   q = resolveFollowUp(q, trace);
   trace.push(`질문 종류: ${classifyIntent(q)}`);
@@ -1443,7 +1457,7 @@ function addMsg(who, text, imgUrl, extra, old){
       };
       ok.onclick=()=>pick(true); no.onclick=()=>pick(false);
       row.append(ok,no);
-      if(extra.learned) row.appendChild(forgetButton(extra.learned, row, extra.localLearn));
+      if(extra.learned) row.appendChild(forgetButton(extra.learned, row));
     }
     wrap.appendChild(row);
   } else {
@@ -1540,7 +1554,7 @@ function drawModels(view){
     back.onclick = e => { e.stopPropagation(); drawModels("main"); fitModels(); const row=$("effortRow"); if(row) row.focus(); };
     back.onkeydown = e => { if(e.key==="ArrowLeft" || e.key==="Backspace"){ e.preventDefault(); drawModels("main"); fitModels(); const row=$("effortRow"); if(row) row.focus(); } };
   } else {
-    const mh = PICKS.map(m=>{ const n=learnedCount(m); return `<button class="mo" role="menuitemradio" aria-checked="${m.id===modelPick.id}" data-m="${m.id}"><span class="mt"><b>${m.name}</b><span>${m.say}${n?` · 로컬 학습 ${n}개`:""}</span></span>${m.id===modelPick.id?ic("check"):""}</button>`; }).join("");
+    const mh = PICKS.filter(opened).map(m=>`<button class="mo" role="menuitemradio" aria-checked="${m.id===modelPick.id}" data-m="${m.id}"><span class="mt"><b>${m.name}</b><span>${m.say}</span></span>${m.id===modelPick.id?ic("check"):""}</button>`).join(""); // 아직 안 열린 버전은 보여 주지 않는다
     el.innerHTML = `<p class="mh">모델</p>${mh}<div class="msep" role="separator"></div><button class="mo meff" id="effortRow" role="menuitem" aria-haspopup="menu" aria-controls="effortSub" aria-expanded="${effortSubOn&&wideMenu()}"><span class="mt"><b>추론 정도</b></span><span class="mval">${effort.name}</span>${ic("right")}</button>`;
     const row = $("effortRow");
     row.onmouseenter = () => { if(wideMenu() && canHover){ clearTimeout(subTimer); openEffortSub(true); } };
@@ -1647,81 +1661,39 @@ async function tryLogin(text){
   return true;
 }
 let target = null; // 관리자가 평가할 방금 답 { question, answer, used }
-function findQa(id){ return BASE.qa.find(q=>String(q.id)===String(id)); }
-function localQA(o,id){ return o.taught.find(q=>String(q.id)===String(id)); }
-function nextLocalId(o){ o.seq=(o.seq||0)+1; return "lq"+o.seq; }
-function learnLog(o, kind, q, a){ o.log.push({ at:Date.now(), kind, q:String(q||"").slice(0,160), a:String(a||"").slice(0,240) }); o.log=o.log.slice(-60); o.stats[kind]=(o.stats[kind]||0)+1; }
-function removeLocalQA(id){
-  const o=loadLearn(); let hit=false;
-  const i=o.taught.findIndex(q=>String(q.id)===String(id)); if(i>=0){ o.taught.splice(i,1); hit=true; }
-  if(o.over[id]){ delete o.over[id]; hit=true; }
-  if(hit){ saveLearn(o); applyLocal(); }
-}
-// 관리자 평가(잘했어/잘못됐어, ~)는 서버 공통 지식이 아니라 지금 고른 모델의 로컬 학습에만 저장한다
 async function judge(req){
-  const text=String(req.text||"").trim(); let kind=null, fix="";
-  if(req.good===true) kind="good"; else if(req.good===false) kind="bad";
-  else if(/^(잘했어|잘했어요|잘했|좋아요?|맞아요?|맞았어|정확해|굿|good)[\s!.~]*$/i.test(text)) kind="good";
-  else{ const b=text.match(/^(잘못됐어|잘못됬어|잘못됐|틀렸어|틀렸|틀려|그게\s*아니야?|아니야|아니에요|다시\s*배워|고쳐줘?|정정)[\s,.:：/!-]*(.*)$/s); if(b){ kind="bad"; fix=b[2].trim(); } else return false; }
-  const t=req.target;
-  if(!t || !t.question){ addMsg("ai","아직 평가할 답이 없어. 먼저 질문해 줘."); return true; }
-  noteJudge(kind==="good");
-  const o=loadLearn(), used=Array.isArray(t.used)?t.used:[], qaIds=used.filter(u=>String(u).startsWith("qa:")).map(u=>String(u).slice(3));
-  const who="Zero "+model().v, localNote=`(${who} 로컬 학습에만 저장했어.)`;
-  if(kind==="good"){
-    let kept=false;
-    for(const id of qaIds){
-      if(findQa(id)){ o.over[id]={ ...(o.over[id]||{}), trust:1, confirmed:true }; kept=true; }
-      else{ const l=localQA(o,id); if(l){ l.trust=1; l.confirmed=true; kept=true; } }
+  const ids=((req.target||{}).used||[]).filter(u=>/^qa:/.test(u)).map(u=>u.slice(3));
+  const my = run, r = await brain({ action:"judge", ...req, target:req.target && { ...req.target, used:(req.target.used||[]).filter(u=>!/^qa:.*:/.test(u)) } });
+  if(my!==run){ needFull=true; sync(); return true; } // 그 사이 멈췄거나 다른 대화로 옮겼다
+  if(r.kind==="good" || (r.kind==="learned" && req.target && req.target.question===r.question)) noteJudge(r.kind==="good");
+  if(r.kind==="question") return false;
+  if(r.kind==="learned" || (r.kind==="good" && r.kept!==false)) ids.forEach(dropLocal); // 이제 서버가 기억한다
+  if(r.kind==="nothing") addMsg("ai","아직 평가할 답이 없어. 먼저 질문해 줘.");
+  else if(r.kind==="doubt") addMsg("ai",(r.reason||"사실과 다른 것 같아.")+"\n그래서 이건 배우지 않았어.");
+  else{
+    needFull = true; await sync();
+    if(r.kind==="good") addMsg("ai", r.kept===false ? "고마워. 이 답은 그때그때 만드는 거라 따로 저장하지는 않았어." : "좋아. 이 답은 확실히 기억할게.");
+    else{
+      target = { question:r.question, answer:r.answer, used:["qa:"+r.qaId, ...r.factIds.map(id=>"fact:"+id)] };
+      history.push({ q:r.question, a:r.answer, full:r.question, qid:r.qaId });
+      lastTrace = { q:r.question, text:r.answer, method:"api", conf:1, used:target.used, path:conceptsIn(r.question+" "+r.answer),
+        trace:["관리자의 평가를 받음","제미나이가 평가에 맞게 답을 새로 씀","예전 답을 새 답으로 바꿈"], thought:r.thought, solo:false };
+      refreshAnalysis();
+      addMsg("ai",`다시 배웠어. "${r.question}"에는 이제 이렇게 답할게.\n\n${r.answer}`, null, { wrongable:true, target, learned:target.used });
     }
-    if(!kept && t.answer){
-      o.taught.push({ id:nextLocalId(o), question:t.question, answer:t.answer, trust:1, confirmed:true, src:"local", intent:classifyIntent(t.question), alts:"", says:"", parent_id:null, created_at:Date.now() }); kept=true;
-    }
-    learnLog(o,"good",t.question,t.answer); saveLearn(o); applyLocal();
-    addMsg("ai",`좋아. 이 답은 확실히 기억할게. ${localNote}`);
-    return true;
   }
-  if(fix){
-    let id=qaIds[0]||null, qText=t.question;
-    if(id && findQa(id)){ const bq=findQa(id); qText=bq.question; o.over[id]={ ...(o.over[id]||{}), answer:fix, trust:1, confirmed:true, edited:true }; }
-    else if(id && localQA(o,id)){ const l=localQA(o,id); l.answer=fix; l.trust=1; l.confirmed=true; qText=l.question; }
-    else{ id=nextLocalId(o); o.taught.push({ id, question:qText, answer:fix, trust:1, confirmed:true, src:"local", intent:classifyIntent(qText), alts:"", says:"", parent_id:null, created_at:Date.now() }); }
-    learnLog(o,"bad",qText,t.answer); learnLog(o,"teach",qText,fix); saveLearn(o); applyLocal();
-    target={ question:qText, answer:fix, used:["qa:"+id] };
-    const qid=/^\d+$/.test(String(id))?Number(id):id;
-    history.push({ q:qText, a:fix, full:qText, qid });
-    lastTrace={ q:qText, text:fix, method:"stored", conf:.97, used:target.used, path:conceptsIn(qText+" "+fix),
-      trace:["관리자의 평가를 받음","고친 답을 "+who+" 로컬 학습에만 저장함","예전 답을 새 답으로 바꿈"], solo:true };
-    refreshAnalysis();
-    addMsg("ai",`다시 배웠어. "${qText}"에는 이제 이렇게 답할게.\n\n${fix}`, null, { wrongable:true, target, learned:target.used, localLearn:true });
-    return true;
-  }
-  for(const id of qaIds){
-    if(findQa(id)) o.over[id]={ ...(o.over[id]||{}), trust:.2, confirmed:false, bad:true };
-    else{ const l=localQA(o,id); if(l){ l.trust=.2; l.confirmed=false; } }
-  }
-  learnLog(o,"bad",t.question,t.answer); saveLearn(o); applyLocal();
-  addMsg("ai", qaIds.length ? `알겠어. 이 답은 ${who}에서 다시 쓰지 않을게. 어떻게 고쳐야 하는지 "잘못됐어, ~"처럼 알려 주면 다시 배울게.` : "알겠어. 어떻게 고쳐야 하는지 \"잘못됐어, ~\"처럼 알려 주면 다시 배울게.");
   return true;
 }
-function forgetButton(used, row, local){
+function forgetButton(used, row){
   const del=fbtn("forget","bin","이 답 잊기");
   del.onclick=async()=>{
     if(!adminCode){ showBanner("관리자 모드에서만 지울 수 있어요."); return; }
     const t=del.querySelector(".t"); if(!del.dataset.sure){ del.dataset.sure=1; t.textContent="한 번 더 누르면 지워요"; setTimeout(()=>{ delete del.dataset.sure; t.textContent="이 답 잊기"; },3000); return; }
     del.disabled=true;
     try{
-      if(local){
-        const o=loadLearn(); let hit=false;
-        for(const u of used){ const [type,id]=String(u).split(":"); if(type!=="qa") continue; const i=o.taught.findIndex(q=>String(q.id)===String(id)); if(i>=0){ o.taught.splice(i,1); hit=true; } if(o.over[id]){ delete o.over[id]; hit=true; } }
-        if(hit){ saveLearn(o); applyLocal(); }
-        if(target && target.used===used) target=null;
-        row.textContent="잊었어"; row.style.cssText="color:var(--dim);font-size:13px";
-      } else {
-        for(const u of used){ const [type,id]=u.split(":"); await brain({ action:"delete", code:adminCode, type, id:Number(id) }); }
-        if(target && target.used===used) target=null;
-        row.textContent="잊었어"; row.style.cssText="color:var(--dim);font-size:13px"; needFull=true; sync();
-      }
+      for(const u of used){ const type=u.split(":")[0], id=u.slice(type.length+1); if(type==="qa" && id.includes(":")){ dropLocal(id); continue; } await brain({ action:"delete", code:adminCode, type, id:Number(id) }); }
+      if(target && target.used===used) target=null;
+      row.textContent="잊었어"; row.style.cssText="color:var(--dim);font-size:13px"; needFull=true; sync();
     }catch(e){ del.disabled=false; showBanner("지우지 못했어요. 다시 눌러 주세요."); }
   };
   return del;
@@ -1831,7 +1803,7 @@ function esc(s){ return String(s).replace(/[<>&]/g,c=>({"<":"&lt;",">":"&gt;","&
 const GOALS = [[15,15],[30,30],[60,70],[90,100]]; // [며칠째, 혼자 답할 비율]
 const dayNo = () => startDay ? Math.max(1, Math.round((Date.parse(kstDay())-Date.parse(startDay))/864e5)+1) : 1;
 const goal = () => GOALS.find(([d])=>dayNo()<=d) || GOALS[GOALS.length-1];
-const KIND = { grid:"표", pack:"문답", talk:"대화", word:"낱말", craft:"글틀", ask:"궁금한 것" }, UNIT = { grid:"칸", pack:"개", talk:"개", word:"묶음", craft:"개", ask:"개" };
+const KIND = { grid:"표", pack:"문답", talk:"대화", word:"낱말", craft:"글틀", ask:"궁금한 것", drill:"복습" }, UNIT = { grid:"칸", pack:"개", talk:"개", word:"묶음", craft:"개", ask:"개", drill:"개" };
 function drawStudy(){
   const d=(serverDays||[]).find(x=>x.day===kstDay())||{}, since=Date.parse(kstDay()+"T00:00:00+09:00"), log=KB.log.filter(l=>l.at>=since), rows=log.length?log:KB.log.slice(0,5);
   const w7=(serverDays||[]).slice(-7), s7=w7.reduce((a,x)=>a+x.solo,0), n7=w7.reduce((a,x)=>a+x.solo+x.api,0), r7=n7?Math.round(100*s7/n7):0, [gd,gp]=goal();
@@ -1872,7 +1844,7 @@ function paint(){
   if(zero) zero.color(c);
 }
 function onLevel(up){
-  if(!manualPick()) modelPick=pickOf(MODELS[level].v); // 직접 고른 적이 없으면 성장 단계를 따라간다
+  modelPick=manualPick() || pickOf(MODELS[level].v); // 직접 고른 적이 없으면 성장 단계를 따라간다
   paint();
   const name = "Zero "+model().v;
   $("ver").textContent = $("heroVer").textContent = name; if($("models").classList.contains("on")) drawModels(); document.title = "Vector "+name;
@@ -2096,7 +2068,7 @@ function renderKb(){
     const del=document.createElement("button"); del.className="del"; del.textContent="×"; del.title="지우기"; del.setAttribute("aria-label","지우기");
     del.onclick=async ()=>{
       if(!adminCode || !confirm("이 조각을 지울까요?")) return;
-      try{ if(kbTab==="qa" && !/^\d+$/.test(String(r.id))) removeLocalQA(String(r.id)); else{ await brain({ action:"delete", code:adminCode, type:kbTab, id:r.id }); needFull=true; sync(); } }
+      try{ if(kbTab==="qa" && !/^\d+$/.test(String(r.id))) dropLocal(String(r.id)); else{ await brain({ action:"delete", code:adminCode, type:kbTab, id:r.id }); needFull=true; sync(); } }
       catch(e){ showBanner("지우지 못했어요. 다시 눌러 주세요."); }
     };
     d.appendChild(del); box.appendChild(d);
@@ -2109,7 +2081,7 @@ $("exportBtn").onclick=()=>{
 $("syncBtn").onclick=()=>{ needFull=true; sync(); };
 
 // ---------- 시작 ----------
-level = Math.min(MODELS.length-1, Number(localStorage.getItem("vector_level"))||0); onLevel(false);
+level = Math.min(MODELS.length-1, Number(localStorage.getItem("vector_level2"))||0); onLevel(false);
 if(!online()) addMsg("sys","아직 서버(수파베이스) 연결 전이라, 지금은 아는 것과 계산만 답해요.");
 side(wide.matches && localStorage.getItem("vector_side")!=="0"); drawEffort(); drawChats(); drawChips(); placeMap(); fit();
 if(wide.matches) $("qin").focus();
